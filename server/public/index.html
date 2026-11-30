@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RemoteGallery Dashboard</title>
+  <style>
+    :root { color-scheme: light; }
+    body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, sans-serif; background: #f5f7fb; color: #1c2536; }
+    header { background: #1b376f; color: white; padding: 18px 24px; }
+    header h1 { margin: 0; font-size: 20px; }
+    header p { margin: 6px 0 0; font-size: 13px; opacity: .85; }
+    nav { display: flex; gap: 8px; padding: 16px 24px 0; }
+    nav button { border: 1px solid #c9d3e6; background: white; padding: 8px 16px; border-radius: 6px; cursor: pointer; }
+    nav button.active { background: #2e5aac; border-color: #2e5aac; color: white; }
+    main { padding: 20px 24px 40px; max-width: 1100px; }
+    .panel { display: none; background: white; border: 1px solid #e1e6f0; border-radius: 8px; padding: 20px; }
+    .panel.active { display: block; }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
+    button.action { background: #2e5aac; color: white; border: 0; border-radius: 6px; padding: 9px 14px; cursor: pointer; }
+    button.action.secondary { background: #e8edf7; color: #1b376f; }
+    button.action.danger { background: #b3261e; }
+    input { padding: 9px 11px; border: 1px solid #c9d3e6; border-radius: 6px; min-width: 220px; }
+    .status { font-weight: 600; margin-bottom: 12px; }
+    .code { font-size: 30px; letter-spacing: 8px; font-weight: 700; color: #1b376f; margin: 10px 0; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; }
+    .card { border: 1px solid #e1e6f0; border-radius: 8px; overflow: hidden; }
+    .card img { width: 100%; height: 140px; object-fit: cover; display: block; background: #eef1f7; }
+    .card .body { padding: 10px; font-size: 13px; }
+    .card .name { word-break: break-all; margin-bottom: 8px; }
+    .card a { margin-right: 10px; color: #2e5aac; text-decoration: none; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid #e6eaf2; word-break: break-all; }
+    th { color: #526075; }
+    .hint { font-size: 12px; color: #667085; margin-top: 18px; }
+    .error { color: #b3261e; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>RemoteGallery Dashboard</h1>
+    <p>Akses gambar tetap memerlukan persetujuan dari aplikasi pemilik perangkat.</p>
+  </header>
+
+  <nav>
+    <button id="tabViewer" class="active" onclick="showTab('viewer')">Viewer</button>
+    <button id="tabAdmin" onclick="showTab('admin')">Admin</button>
+  </nav>
+
+  <main>
+    <section id="viewer" class="panel active">
+      <div id="status" class="status">Belum terhubung</div>
+
+      <div class="row">
+        <button class="action" onclick="pair()">Minta akses</button>
+        <button class="action secondary" onclick="requestFiles()">Minta daftar gambar</button>
+        <button class="action secondary" onclick="loadFiles()">Muat ulang</button>
+        <button class="action danger" onclick="revoke()">Cabut sesi</button>
+      </div>
+
+      <div>Kode pairing (berikan ke pemilik):</div>
+      <div id="pairCode" class="code">------</div>
+
+      <div id="files" class="grid"></div>
+
+      <p class="hint">Token sesi disimpan di browser ini agar tidak perlu pairing ulang saat halaman dimuat ulang. Jangan pakai di komputer umum.</p>
+    </section>
+
+    <section id="admin" class="panel">
+      <div class="row">
+        <input id="adminToken" type="password" placeholder="Token admin">
+        <button class="action" onclick="loadAdmin()">Muat sesi</button>
+      </div>
+      <div id="adminResult"></div>
+      <p class="hint">Token admin diatur lewat variabel <code>DASHBOARD_TOKEN</code> di Railway. Kode pairing sengaja tidak ditampilkan di sini.</p>
+    </section>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const KEY_TOKEN = 'rg_viewer_token';
+    const KEY_LAST = 'rg_last_requested';
+    let pollTimer = null;
+
+    function showTab(name) {
+      ['viewer', 'admin'].forEach((tab) => {
+        $(tab).classList.toggle('active', tab === name);
+        $('tab' + tab.charAt(0).toUpperCase() + tab.slice(1)).classList.toggle('active', tab === name);
+      });
+    }
+
+    async function api(method, path, token, body, adminToken) {
+      const headers = {};
+      if (token) headers.Authorization = 'Bearer ' + token;
+      if (adminToken) headers.Authorization = 'Bearer ' + adminToken;
+      if (body !== undefined) headers['Content-Type'] = 'application/json';
+      const response = await fetch(path, {
+        method,
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || ('HTTP ' + response.status));
+      return data;
+    }
+
+    async function pair() {
+      try {
+        const result = await api('POST', '/api/pair');
+        localStorage.setItem(KEY_TOKEN, result.viewerToken);
+        localStorage.removeItem(KEY_LAST);
+        $('pairCode').textContent = result.code;
+        $('status').textContent = 'Menunggu persetujuan pemilik…';
+        startPoll();
+      } catch (error) {
+        $('status').textContent = 'Error: ' + error.message;
+      }
+    }
+
+    async function requestFiles() {
+      const token = localStorage.getItem(KEY_TOKEN);
+      if (!token) { $('status').textContent = 'Tekan "Minta akses" dulu'; return; }
+      try {
+        await api('POST', '/api/request', token);
+        $('status').textContent = 'Permintaan dikirim. Menunggu pemilik…';
+        startPoll();
+      } catch (error) {
+        $('status').textContent = 'Error: ' + error.message;
+      }
+    }
+
+    function startPoll() {
+      if (pollTimer) clearInterval(pollTimer);
+      const tick = async () => {
+        const token = localStorage.getItem(KEY_TOKEN);
+        if (!token) return;
+        try {
+          const session = await api('GET', '/api/session', token);
+          const active = session.status === 'active';
+          $('status').textContent = active ? 'Terhubung' : 'Menunggu persetujuan pemilik…';
+          const request = session.request || {};
+          if (active && request.approved && request.requestedAt !== localStorage.getItem(KEY_LAST)) {
+            localStorage.setItem(KEY_LAST, request.requestedAt);
+            await loadFiles();
+          }
+        } catch (error) {
+          $('status').textContent = 'Error: ' + error.message;
+        }
+      };
+      tick();
+      pollTimer = setInterval(tick, 3000);
+    }
+
+    async function loadFiles() {
+      const token = localStorage.getItem(KEY_TOKEN);
+      if (!token) { $('status').textContent = 'Tekan "Minta akses" dulu'; return; }
+      try {
+        const result = await api('GET', '/api/files', token);
+        const grid = $('files');
+        grid.textContent = '';
+        (result.files || []).forEach((file) => {
+          const card = document.createElement('div');
+          card.className = 'card';
+
+          const img = document.createElement('img');
+          img.src = file.url;
+          img.alt = file.name;
+          card.appendChild(img);
+
+          const body = document.createElement('div');
+          body.className = 'body';
+
+          const name = document.createElement('div');
+          name.className = 'name';
+          name.textContent = file.name;
+          body.appendChild(name);
+
+          const open = document.createElement('a');
+          open.href = file.url;
+          open.target = '_blank';
+          open.rel = 'noopener';
+          open.textContent = 'Buka';
+          body.appendChild(open);
+
+          const save = document.createElement('a');
+          save.href = file.downloadUrl || file.url;
+          save.setAttribute('download', file.name);
+          save.textContent = 'Download';
+          body.appendChild(save);
+
+          card.appendChild(body);
+          grid.appendChild(card);
+        });
+        if ((result.files || []).length === 0) {
+          $('status').textContent = 'Terhubung. Belum ada gambar yang dibagikan.';
+        }
+      } catch (error) {
+        $('status').textContent = 'Error: ' + error.message;
+      }
+    }
+
+    async function revoke() {
+      const token = localStorage.getItem(KEY_TOKEN);
+      if (!token) return;
+      try {
+        await api('DELETE', '/api/session', token);
+        localStorage.removeItem(KEY_TOKEN);
+        localStorage.removeItem(KEY_LAST);
+        if (pollTimer) clearInterval(pollTimer);
+        $('pairCode').textContent = '------';
+        $('files').textContent = '';
+        $('status').textContent = 'Sesi dicabut';
+      } catch (error) {
+        $('status').textContent = 'Error: ' + error.message;
+      }
+    }
+
+    async function loadAdmin() {
+      const token = $('adminToken').value.trim();
+      const resultDiv = $('adminResult');
+      try {
+        const result = await api('GET', '/api/admin/sessions', null, undefined, token);
+        const table = document.createElement('table');
+        const head = document.createElement('tr');
+        ['ID sesi', 'Status', 'Perangkat', 'Gambar', 'Kedaluwarsa'].forEach((label) => {
+          const th = document.createElement('th');
+          th.textContent = label;
+          head.appendChild(th);
+        });
+        table.appendChild(head);
+
+        (result.sessions || []).forEach((session) => {
+          const row = document.createElement('tr');
+          const values = [
+            session.id,
+            session.status,
+            session.deviceLabel || '-',
+            String(session.fileCount),
+            session.expiresAt ? new Date(session.expiresAt).toLocaleString('id-ID') : '-',
+          ];
+          values.forEach((value) => {
+            const td = document.createElement('td');
+            td.textContent = value;
+            row.appendChild(td);
+          });
+          table.appendChild(row);
+        });
+
+        resultDiv.textContent = '';
+        resultDiv.appendChild(table);
+      } catch (error) {
+        resultDiv.textContent = 'Error: ' + error.message;
+        resultDiv.className = 'error';
+      }
+    }
+
+    if (localStorage.getItem(KEY_TOKEN)) startPoll();
+  </script>
+</body>
+</html>

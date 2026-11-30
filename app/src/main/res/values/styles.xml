@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.RemoteGallery" parent="Theme.AppCompat.Light.DarkActionBar">
+        <item name="colorPrimary">#2E5AAC</item>
+        <item name="colorPrimaryDark">#1B376F</item>
+        <item name="colorAccent">#2E5AAC</item>
+    </style>
+</resources>
