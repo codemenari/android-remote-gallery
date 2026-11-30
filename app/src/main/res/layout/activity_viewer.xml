@@ -28,17 +28,9 @@
 
         <Button
             android:id="@+id/requestAccessBtn"
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
             android:text="@string/btn_request_access" />
-
-        <Button
-            android:id="@+id/requestFilesBtn"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="@string/btn_request_files" />
     </LinearLayout>
 
     <LinearLayout

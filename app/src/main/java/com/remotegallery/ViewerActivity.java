@@ -2,15 +2,14 @@ package com.remotegallery;
 
 import android.app.AlertDialog;
 import android.content.ContentValues;
-import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
-import android.os.Handler;
-import android.os.Looper;
 import android.provider.MediaStore;
-import android.util.Log;
+import android.util.Base64;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -29,13 +28,9 @@ import java.util.List;
 
 public class ViewerActivity extends AppCompatActivity {
 
-    private static final String TAG = "RemoteGallery";
-
     private TextView statusText;
     private FileAdapter adapter;
-    private final Handler handler = new Handler(Looper.getMainLooper());
-    private Runnable poller;
-    private String lastRequestedAt = "";
+    private RemoteBridge bridge;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -46,22 +41,19 @@ public class ViewerActivity extends AppCompatActivity {
         statusText = findViewById(R.id.statusText);
         RecyclerView recyclerView = findViewById(R.id.recyclerView);
         recyclerView.setLayoutManager(new LinearLayoutManager(this));
-        adapter = new FileAdapter(this::showFileDialog);
+        adapter = new FileAdapter(this::download);
         recyclerView.setAdapter(adapter);
 
         findViewById(R.id.requestAccessBtn).setOnClickListener(v -> requestAccess());
-        findViewById(R.id.requestFilesBtn).setOnClickListener(v -> requestFiles());
-        findViewById(R.id.refreshBtn).setOnClickListener(v -> loadFiles());
+        findViewById(R.id.refreshBtn).setOnClickListener(v -> requestList());
         findViewById(R.id.revokeBtn).setOnClickListener(v -> revoke());
 
-        if (!SessionStore.get(this, SessionStore.VIEWER_TOKEN).isEmpty()) {
-            startPolling();
-        }
+        if (!SessionStore.get(this, SessionStore.VIEWER_TOKEN).isEmpty()) connect();
     }
 
     @Override
     protected void onDestroy() {
-        stopPolling();
+        if (bridge != null) bridge.close();
         super.onDestroy();
     }
 
@@ -77,10 +69,10 @@ public class ViewerActivity extends AppCompatActivity {
                     new AlertDialog.Builder(this)
                             .setTitle("Kode pairing")
                             .setMessage("Berikan kode ini ke pemilik perangkat:\n\n" + code
-                                    + "\n\nSesi akan aktif setelah pemilik menekan Izinkan.")
+                                    + "\n\nSetelah disetujui, daftar gambar langsung dimuat.")
                             .setPositiveButton(R.string.ok, null)
                             .show();
-                    startPolling();
+                    connect();
                 });
             } catch (Exception e) {
                 showError(e);
@@ -88,126 +80,95 @@ public class ViewerActivity extends AppCompatActivity {
         }).start();
     }
 
-    private void requestFiles() {
-        final String token = SessionStore.get(this, SessionStore.VIEWER_TOKEN);
-        if (token.isEmpty()) {
-            Toast.makeText(this, "Minta akses dulu", Toast.LENGTH_SHORT).show();
+    private void connect() {
+        if (bridge != null) bridge.close();
+        String token = SessionStore.get(this, SessionStore.VIEWER_TOKEN);
+        if (token.isEmpty()) return;
+
+        bridge = RemoteBridge.open(ApiClient.getBaseUrl(), "viewer", token,
+                new RemoteBridge.Listener() {
+                    @Override
+                    public void onState(String state) {
+                        runOnUiThread(() -> {
+                            if ("online".equals(state)) {
+                                statusText.setText("Status: terhubung");
+                                requestList();
+                            } else {
+                                statusText.setText("Status: menunggu pemilik online");
+                            }
+                        });
+                    }
+
+                    @Override
+                    public void onMessage(JSONObject message) {
+                        if ("error".equals(message.optString("type"))) {
+                            showError(new Exception(message.optString("error", "Error relay")));
+                        }
+                    }
+                });
+    }
+
+    private void requestList() {
+        RemoteBridge current = bridge;
+        if (current == null || !current.isOnline()) {
+            statusText.setText("Status: HP pemilik belum online");
             return;
         }
-        new Thread(() -> {
-            try {
-                ApiClient.call("POST", "/api/request", token, null);
-                runOnUiThread(() -> {
-                    Toast.makeText(this, "Permintaan dikirim", Toast.LENGTH_SHORT).show();
-                    startPolling();
-                });
-            } catch (Exception e) {
-                showError(e);
-            }
-        }).start();
-    }
-
-    private void startPolling() {
-        stopPolling();
-        poller = new Runnable() {
-            @Override
-            public void run() {
-                final Runnable self = this;
-                final String token = SessionStore.get(ViewerActivity.this, SessionStore.VIEWER_TOKEN);
-                if (!token.isEmpty()) {
-                    new Thread(() -> {
-                        try {
-                            JSONObject session = ApiClient.call("GET", "/api/session", token, null);
-                            String status = session.optString("status", "");
-                            JSONObject request = session.optJSONObject("request");
-                            String requestedAt = request == null ? "" : request.optString("requestedAt", "");
-                            boolean approved = request != null && request.optBoolean("approved");
-                            runOnUiThread(() -> {
-                                statusText.setText("Status: " + ("active".equals(status)
-                                        ? "terhubung" : "menunggu persetujuan"));
-                                if ("active".equals(status) && approved && !requestedAt.equals(lastRequestedAt)) {
-                                    lastRequestedAt = requestedAt;
-                                    loadFiles();
-                                }
-                            });
-                        } catch (Exception e) {
-                            runOnUiThread(() -> statusText.setText("Error: " + e.getMessage()));
-                        }
-                        handler.postDelayed(self, 2500);
-                    }).start();
-                } else {
-                    handler.postDelayed(self, 2500);
+        current.request("list", null, message -> {
+            JSONArray array = message.optJSONArray("files");
+            List<FileItem> items = new ArrayList<>();
+            if (array != null) {
+                for (int i = 0; i < array.length(); i++) {
+                    items.add(new FileItem(array.optJSONObject(i)));
                 }
             }
-        };
-        handler.post(poller);
+            runOnUiThread(() -> {
+                adapter.submit(items);
+                statusText.setText(items.isEmpty()
+                        ? "Status: tidak ada gambar di perangkat pemilik"
+                        : "Status: " + items.size() + " gambar ditemukan");
+            });
+            for (FileItem item : items) loadThumb(item);
+        });
     }
 
-    private void stopPolling() {
-        if (poller != null) handler.removeCallbacks(poller);
-        poller = null;
+    private void loadThumb(FileItem item) {
+        RemoteBridge current = bridge;
+        if (current == null) return;
+        current.request("thumb", item.id, message -> {
+            String data = message.optString("data");
+            if (data.isEmpty()) return;
+            byte[] bytes = Base64.decode(data, Base64.NO_WRAP);
+            Bitmap bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+            if (bitmap == null) return;
+            runOnUiThread(() -> {
+                item.thumb = bitmap;
+                adapter.notifyDataSetChanged();
+            });
+        });
     }
 
-    private void loadFiles() {
-        final String token = SessionStore.get(this, SessionStore.VIEWER_TOKEN);
-        new Thread(() -> {
-            try {
-                JSONObject result = ApiClient.call("GET", "/api/files", token, null);
-                JSONArray array = result.optJSONArray("files");
-                List<FileItem> items = new ArrayList<>();
-                if (array != null) {
-                    for (int i = 0; i < array.length(); i++) {
-                        items.add(new FileItem(array.getJSONObject(i)));
-                    }
-                }
-                runOnUiThread(() -> adapter.submit(items));
-            } catch (Exception e) {
-                showError(e);
+    private void download(FileItem item) {
+        RemoteBridge current = bridge;
+        if (current == null) return;
+        runOnUiThread(() -> statusText.setText("Status: mengirim " + item.name + "…"));
+        current.request("file", item.id, message -> {
+            String data = message.optString("data");
+            if (data.isEmpty()) {
+                showError(new Exception(message.optString("error", "Gagal mengambil gambar")));
+                return;
             }
-        }).start();
-    }
-
-    private void showFileDialog(FileItem item) {
-        final String token = SessionStore.get(this, SessionStore.VIEWER_TOKEN);
-        new Thread(() -> {
+            byte[] bytes = Base64.decode(data, Base64.NO_WRAP);
+            String name = message.optString("name", item.name);
+            String mime = message.optString("contentType", item.contentType);
             try {
-                JSONObject result = ApiClient.call("GET", "/api/files/" + item.id + "/url", token, null);
-                final String url = result.getString("url");
-                final String name = result.optString("name", item.name);
-                final String mime = result.optString("contentType", item.contentType);
-                runOnUiThread(() -> new AlertDialog.Builder(this)
-                        .setTitle(name)
-                        .setItems(new CharSequence[]{
-                                getString(R.string.open), getString(R.string.download)
-                        }, (dialog, which) -> {
-                            if (which == 0) openUrl(url, mime);
-                            else download(url, name, mime);
-                        })
-                        .setNegativeButton(R.string.cancel, null)
-                        .show());
-            } catch (Exception e) {
-                showError(e);
-            }
-        }).start();
-    }
-
-    private void openUrl(String url, String mime) {
-        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
-        intent.setDataAndType(Uri.parse(url), mime);
-        startActivity(Intent.createChooser(intent, getString(R.string.open)));
-    }
-
-    private void download(String url, String name, String mime) {
-        new Thread(() -> {
-            try {
-                byte[] bytes = ApiClient.downloadBytes(url);
                 saveToDownloads(name, mime, bytes);
-                runOnUiThread(() -> Toast.makeText(this, "Tersimpan di Downloads: " + name,
-                        Toast.LENGTH_SHORT).show());
+                runOnUiThread(() -> Toast.makeText(this,
+                        "Tersimpan di Downloads: " + name, Toast.LENGTH_SHORT).show());
             } catch (Exception e) {
                 showError(e);
             }
-        }).start();
+        });
     }
 
     private void saveToDownloads(String name, String mime, byte[] bytes) throws Exception {
@@ -228,8 +189,7 @@ public class ViewerActivity extends AppCompatActivity {
         } else {
             File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
             if (!dir.exists() && !dir.mkdirs()) throw new Exception("Folder Downloads tidak tersedia");
-            File file = new File(dir, name);
-            try (FileOutputStream out = new FileOutputStream(file)) {
+            try (FileOutputStream out = new FileOutputStream(new File(dir, name))) {
                 out.write(bytes);
             }
         }
@@ -239,12 +199,13 @@ public class ViewerActivity extends AppCompatActivity {
         final String token = SessionStore.get(this, SessionStore.VIEWER_TOKEN);
         new Thread(() -> {
             try {
-                ApiClient.call("DELETE", "/api/session", token, null);
-            } catch (Exception e) {
-                Log.e(TAG, "Gagal mencabut sesi", e);
+                if (!token.isEmpty()) ApiClient.call("DELETE", "/api/session", token, null);
+            } catch (Exception ignored) {
+                // Clear local state anyway.
             }
             runOnUiThread(() -> {
-                stopPolling();
+                if (bridge != null) bridge.close();
+                bridge = null;
                 SessionStore.clearTokens(this);
                 adapter.submit(new ArrayList<>());
                 statusText.setText("Status: dicabut");

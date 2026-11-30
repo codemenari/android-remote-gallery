@@ -1,5 +1,7 @@
 package com.remotegallery;
 
+import android.graphics.Bitmap;
+
 import org.json.JSONObject;
 
 public class FileItem {
@@ -7,13 +9,12 @@ public class FileItem {
     public final String name;
     public final String contentType;
     public final long size;
-    public final String url;
+    public Bitmap thumb;
 
     public FileItem(JSONObject json) {
-        id = json.optString("id", "");
-        name = json.optString("name", "image");
-        contentType = json.optString("contentType", "image/jpeg");
-        size = json.optLong("size", 0);
-        url = json.optString("url", "");
+        id = json == null ? "" : json.optString("id", "");
+        name = json == null ? "image" : json.optString("name", "image");
+        contentType = json == null ? "image/jpeg" : json.optString("contentType", "image/jpeg");
+        size = json == null ? 0 : json.optLong("size", 0);
     }
 }

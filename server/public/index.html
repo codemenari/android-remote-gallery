@@ -28,18 +28,19 @@
     .card img { width: 100%; height: 140px; object-fit: cover; display: block; background: #eef1f7; }
     .card .body { padding: 10px; font-size: 13px; }
     .card .name { word-break: break-all; margin-bottom: 8px; }
-    .card a { margin-right: 10px; color: #2e5aac; text-decoration: none; }
+    .card button { background: #2e5aac; color: white; border: 0; border-radius: 5px; padding: 6px 10px; cursor: pointer; font-size: 12px; }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
     th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid #e6eaf2; word-break: break-all; }
     th { color: #526075; }
     .hint { font-size: 12px; color: #667085; margin-top: 18px; }
     .error { color: #b3261e; }
+    .ok { color: #137333; }
   </style>
 </head>
 <body>
   <header>
     <h1>RemoteGallery Dashboard</h1>
-    <p>Akses gambar tetap memerlukan persetujuan dari aplikasi pemilik perangkat.</p>
+    <p>Gambar dibaca langsung dari HP pemilik. Tidak ada file yang disimpan di server.</p>
   </header>
 
   <nav>
@@ -53,8 +54,7 @@
 
       <div class="row">
         <button class="action" onclick="pair()">Minta akses</button>
-        <button class="action secondary" onclick="requestFiles()">Minta daftar gambar</button>
-        <button class="action secondary" onclick="loadFiles()">Muat ulang</button>
+        <button class="action secondary" onclick="requestList()">Muat ulang daftar</button>
         <button class="action danger" onclick="revoke()">Cabut sesi</button>
       </div>
 
@@ -63,7 +63,7 @@
 
       <div id="files" class="grid"></div>
 
-      <p class="hint">Token sesi disimpan di browser ini agar tidak perlu pairing ulang saat halaman dimuat ulang. Jangan pakai di komputer umum.</p>
+      <p class="hint">Sesi disimpan di browser ini. HP pemilik harus online dan aplikasinya terbuka agar daftar gambar bisa dimuat.</p>
     </section>
 
     <section id="admin" class="panel">
@@ -72,15 +72,16 @@
         <button class="action" onclick="loadAdmin()">Muat sesi</button>
       </div>
       <div id="adminResult"></div>
-      <p class="hint">Token admin diatur lewat variabel <code>DASHBOARD_TOKEN</code> di Railway. Kode pairing sengaja tidak ditampilkan di sini.</p>
+      <p class="hint">Token admin diatur lewat variabel <code>DASHBOARD_TOKEN</code> di Railway. Kode pairing sengaja tidak ditampilkan.</p>
     </section>
   </main>
 
   <script>
     const $ = (id) => document.getElementById(id);
     const KEY_TOKEN = 'rg_viewer_token';
-    const KEY_LAST = 'rg_last_requested';
     let pollTimer = null;
+    let socket = null;
+    let currentFiles = [];
 
     function showTab(name) {
       ['viewer', 'admin'].forEach((tab) => {
@@ -108,21 +109,8 @@
       try {
         const result = await api('POST', '/api/pair');
         localStorage.setItem(KEY_TOKEN, result.viewerToken);
-        localStorage.removeItem(KEY_LAST);
         $('pairCode').textContent = result.code;
         $('status').textContent = 'Menunggu persetujuan pemilik…';
-        startPoll();
-      } catch (error) {
-        $('status').textContent = 'Error: ' + error.message;
-      }
-    }
-
-    async function requestFiles() {
-      const token = localStorage.getItem(KEY_TOKEN);
-      if (!token) { $('status').textContent = 'Tekan "Minta akses" dulu'; return; }
-      try {
-        await api('POST', '/api/request', token);
-        $('status').textContent = 'Permintaan dikirim. Menunggu pemilik…';
         startPoll();
       } catch (error) {
         $('status').textContent = 'Error: ' + error.message;
@@ -136,12 +124,14 @@
         if (!token) return;
         try {
           const session = await api('GET', '/api/session', token);
-          const active = session.status === 'active';
-          $('status').textContent = active ? 'Terhubung' : 'Menunggu persetujuan pemilik…';
-          const request = session.request || {};
-          if (active && request.approved && request.requestedAt !== localStorage.getItem(KEY_LAST)) {
-            localStorage.setItem(KEY_LAST, request.requestedAt);
-            await loadFiles();
+          if (session.status === 'active') {
+            $('status').textContent = session.ownerOnline
+              ? 'Terhubung · pemilik online'
+              : 'Sesi aktif · menunggu pemilik online';
+            connectSocket(token);
+          } else if (session.status === 'revoked') {
+            $('status').textContent = 'Sesi dicabut';
+            closeSocket();
           }
         } catch (error) {
           $('status').textContent = 'Error: ' + error.message;
@@ -151,52 +141,114 @@
       pollTimer = setInterval(tick, 3000);
     }
 
-    async function loadFiles() {
-      const token = localStorage.getItem(KEY_TOKEN);
-      if (!token) { $('status').textContent = 'Tekan "Minta akses" dulu'; return; }
-      try {
-        const result = await api('GET', '/api/files', token);
-        const grid = $('files');
-        grid.textContent = '';
-        (result.files || []).forEach((file) => {
-          const card = document.createElement('div');
-          card.className = 'card';
-
-          const img = document.createElement('img');
-          img.src = file.url;
-          img.alt = file.name;
-          card.appendChild(img);
-
-          const body = document.createElement('div');
-          body.className = 'body';
-
-          const name = document.createElement('div');
-          name.className = 'name';
-          name.textContent = file.name;
-          body.appendChild(name);
-
-          const open = document.createElement('a');
-          open.href = file.url;
-          open.target = '_blank';
-          open.rel = 'noopener';
-          open.textContent = 'Buka';
-          body.appendChild(open);
-
-          const save = document.createElement('a');
-          save.href = file.downloadUrl || file.url;
-          save.setAttribute('download', file.name);
-          save.textContent = 'Download';
-          body.appendChild(save);
-
-          card.appendChild(body);
-          grid.appendChild(card);
-        });
-        if ((result.files || []).length === 0) {
-          $('status').textContent = 'Terhubung. Belum ada gambar yang dibagikan.';
-        }
-      } catch (error) {
-        $('status').textContent = 'Error: ' + error.message;
+    function closeSocket() {
+      if (socket) {
+        socket.onclose = null;
+        socket.close();
+        socket = null;
       }
+    }
+
+    function connectSocket(token) {
+      if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) return;
+      const scheme = location.protocol === 'https:' ? 'wss://' : 'ws://';
+      socket = new WebSocket(scheme + location.host + '/ws');
+
+      socket.onopen = () => {
+        socket.send(JSON.stringify({ type: 'auth', token }));
+      };
+
+      socket.onmessage = (event) => {
+        let msg;
+        try { msg = JSON.parse(event.data); } catch (error) { return; }
+        if (msg.type === 'authOk') {
+          requestList();
+        } else if (msg.type === 'listResult') {
+          currentFiles = msg.files || [];
+          renderFiles();
+        } else if (msg.type === 'thumbResult') {
+          const img = document.querySelector('img[data-file-id="' + CSS.escape(msg.fileId) + '"]');
+          if (img && msg.data) img.src = 'data:image/jpeg;base64,' + msg.data;
+        } else if (msg.type === 'fileResult') {
+          saveFile(msg);
+        } else if (msg.type === 'error') {
+          $('status').textContent = 'Error: ' + msg.error;
+        }
+      };
+
+      socket.onclose = () => {
+        socket = null;
+        $('status').textContent = 'Koneksi terputus · mencoba lagi…';
+      };
+    }
+
+    function requestList() {
+      if (!socket || socket.readyState !== WebSocket.OPEN) {
+        $('status').textContent = 'HP pemilik belum online';
+        return;
+      }
+      socket.send(JSON.stringify({ type: 'list', id: 'list-' + Date.now() }));
+    }
+
+    function renderFiles() {
+      const grid = $('files');
+      grid.textContent = '';
+      currentFiles.forEach((file) => {
+        const card = document.createElement('div');
+        card.className = 'card';
+
+        const img = document.createElement('img');
+        img.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+        img.alt = file.name;
+        img.setAttribute('data-file-id', file.id);
+        card.appendChild(img);
+
+        socket.send(JSON.stringify({ type: 'thumb', id: 'thumb-' + file.id, fileId: file.id }));
+
+        const body = document.createElement('div');
+        body.className = 'body';
+
+        const name = document.createElement('div');
+        name.className = 'name';
+        name.textContent = file.name;
+        body.appendChild(name);
+
+        const save = document.createElement('button');
+        save.textContent = 'Download';
+        save.onclick = () => {
+          $('status').textContent = 'Mengirim ' + file.name + ' dari HP pemilik…';
+          socket.send(JSON.stringify({ type: 'file', id: 'file-' + file.id, fileId: file.id }));
+        };
+        body.appendChild(save);
+
+        card.appendChild(body);
+        grid.appendChild(card);
+      });
+      if (currentFiles.length === 0) {
+        $('status').textContent = 'Terhubung. Belum ada gambar di perangkat pemilik.';
+      } else {
+        $('status').textContent = currentFiles.length + ' gambar ditemukan di perangkat pemilik.';
+      }
+    }
+
+    function b64ToBytes(b64) {
+      const binary = atob(b64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      return bytes;
+    }
+
+    function saveFile(msg) {
+      const blob = new Blob([b64ToBytes(msg.data)], { type: msg.contentType || 'image/jpeg' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = msg.name || 'image.jpg';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      $('status').textContent = 'Tersimpan: ' + link.download;
     }
 
     async function revoke() {
@@ -204,8 +256,8 @@
       if (!token) return;
       try {
         await api('DELETE', '/api/session', token);
+        closeSocket();
         localStorage.removeItem(KEY_TOKEN);
-        localStorage.removeItem(KEY_LAST);
         if (pollTimer) clearInterval(pollTimer);
         $('pairCode').textContent = '------';
         $('files').textContent = '';
@@ -222,7 +274,7 @@
         const result = await api('GET', '/api/admin/sessions', null, undefined, token);
         const table = document.createElement('table');
         const head = document.createElement('tr');
-        ['ID sesi', 'Status', 'Perangkat', 'Gambar', 'Kedaluwarsa'].forEach((label) => {
+        ['ID sesi', 'Status', 'Perangkat', 'Online', 'Kedaluwarsa'].forEach((label) => {
           const th = document.createElement('th');
           th.textContent = label;
           head.appendChild(th);
@@ -235,7 +287,7 @@
             session.id,
             session.status,
             session.deviceLabel || '-',
-            String(session.fileCount),
+            session.ownerOnline ? 'ya' : 'tidak',
             session.expiresAt ? new Date(session.expiresAt).toLocaleString('id-ID') : '-',
           ];
           values.forEach((value) => {
@@ -247,6 +299,7 @@
         });
 
         resultDiv.textContent = '';
+        resultDiv.className = '';
         resultDiv.appendChild(table);
       } catch (error) {
         resultDiv.textContent = 'Error: ' + error.message;

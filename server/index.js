@@ -5,13 +5,14 @@ const cors = require('cors');
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const path = require('path');
+const http = require('http');
+const { WebSocketServer, WebSocket } = require('ws');
 const {
   S3Client,
   GetObjectCommand,
   PutObjectCommand,
   ListObjectsV2Command,
 } = require('@aws-sdk/client-s3');
-const { getSignedUrl } = require('@aws-sdk/s3-request-presigner');
 
 const {
   BUCKET,
@@ -26,8 +27,7 @@ const {
 
 const SESSION_TTL_MS = 30 * 60 * 1000;
 const CODE_TTL_MS = 5 * 60 * 1000;
-const MAX_FILE_BYTES = 10 * 1024 * 1024;
-const MAX_FILES = 100;
+const MAX_WS_PAYLOAD = 20 * 1024 * 1024;
 
 if (!BUCKET || !ACCESS_KEY_ID || !SECRET_ACCESS_KEY || !ENDPOINT) {
   console.warn('[warn] Bucket credentials are not fully configured. Copy .env.example to .env for local runs.');
@@ -51,7 +51,7 @@ app.use(cors());
 app.use(express.json({ limit: '1mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
-// Small per-caller limiter; Railway credits are only $1/month on the Free plan.
+// Small per-caller limiter; Railway credits are limited on the Free plan.
 const hits = new Map();
 app.use('/api', (req, res, next) => {
   const key = req.headers.authorization || req.ip;
@@ -91,11 +91,6 @@ async function readJson(key) {
     if (error.name === 'NoSuchKey' || error.$metadata?.httpStatusCode === 404) return null;
     throw error;
   }
-}
-
-function downloadDisposition(name) {
-  const safe = String(name || 'image').replace(/[\r\n"\\]/g, '_').slice(0, 120);
-  return `attachment; filename="${safe}"`;
 }
 
 async function writeJson(key, value) {
@@ -170,7 +165,6 @@ app.post('/api/pair', asyncHandler(async (req, res) => {
     expiresAt: now + SESSION_TTL_MS,
     codeExpiresAt: now + CODE_TTL_MS,
     deviceLabel: '',
-    request: { pending: false, approved: false, requestedAt: null },
   };
   await writeJson(`sessions/${sid}.json`, session);
   await writeJson(`codes/${code}.json`, { sid, expiresAt: session.codeExpiresAt });
@@ -182,7 +176,7 @@ app.post('/api/pair', asyncHandler(async (req, res) => {
   });
 }));
 
-// Owner types the code and explicitly approves the session.
+// Owner types the code. This single approval grants browse + download for the session.
 app.post('/api/pair/approve', asyncHandler(async (req, res) => {
   const code = String(req.body.code || '').trim();
   if (!/^\d{6}$/.test(code)) {
@@ -198,7 +192,6 @@ app.post('/api/pair/approve', asyncHandler(async (req, res) => {
   }
   session.status = 'active';
   session.deviceLabel = String(req.body.deviceLabel || '').slice(0, 80);
-  session.request = { pending: false, approved: false, requestedAt: null };
   await writeJson(`sessions/${session.id}.json`, session);
   res.json({ sessionId: session.id, ownerToken: signToken(session.id, 'owner') });
 }));
@@ -208,153 +201,22 @@ app.get('/api/session', auth(), asyncHandler(async (req, res) => {
   if (!session) return res.status(404).json({ error: 'Sesi tidak ditemukan' });
   res.json({
     status: session.status,
-    request: session.request,
     expiresAt: session.expiresAt,
     deviceLabel: session.deviceLabel,
+    ownerOnline: owners.has(session.id),
   });
-}));
-
-// Viewer asks for a gallery; nothing is sent until the owner approves.
-app.post('/api/request', auth('viewer'), asyncHandler(async (req, res) => {
-  const session = await activeSession(req, res);
-  if (!session) return;
-  session.request = {
-    pending: true,
-    approved: false,
-    requestedAt: new Date().toISOString(),
-  };
-  await writeJson(`sessions/${session.id}.json`, session);
-  res.json({ ok: true });
-}));
-
-app.post('/api/request/respond', auth('owner'), asyncHandler(async (req, res) => {
-  const session = await activeSession(req, res);
-  if (!session) return;
-  session.request = {
-    pending: false,
-    approved: req.body.approve === true,
-    requestedAt: session.request.requestedAt || null,
-  };
-  await writeJson(`sessions/${session.id}.json`, session);
-  res.json({ ok: true });
-}));
-
-app.post('/api/upload-url', auth('owner'), asyncHandler(async (req, res) => {
-  const session = await activeSession(req, res);
-  if (!session) return;
-  if (!session.request.approved) {
-    return res.status(403).json({ error: 'Belum ada persetujuan untuk mengirim gambar' });
-  }
-  const contentType = String(req.body.contentType || '');
-  if (!/^image\//.test(contentType)) {
-    return res.status(400).json({ error: 'Hanya file image/* yang diterima' });
-  }
-  const size = Number(req.body.size || 0);
-  if (size > MAX_FILE_BYTES) {
-    return res.status(413).json({ error: 'Ukuran gambar melebihi batas' });
-  }
-  const fileId = crypto.randomUUID();
-  const objectKey = `files/${session.id}/${fileId}`;
-  const uploadUrl = await getSignedUrl(
-    s3,
-    new PutObjectCommand({ Bucket: BUCKET, Key: objectKey, ContentType: contentType }),
-    { expiresIn: 600 }
-  );
-  res.json({ fileId, objectKey, uploadUrl });
-}));
-
-app.post('/api/files', auth('owner'), asyncHandler(async (req, res) => {
-  const session = await activeSession(req, res);
-  if (!session) return;
-  if (!session.request.approved) {
-    return res.status(403).json({ error: 'Belum ada persetujuan untuk mengirim gambar' });
-  }
-  const indexKey = `index/${session.id}.json`;
-  const index = (await readJson(indexKey)) || { files: [] };
-  if (index.files.length >= MAX_FILES) {
-    return res.status(413).json({ error: 'Batas jumlah gambar tercapai' });
-  }
-  index.files.push({
-    id: String(req.body.fileId || ''),
-    objectKey: String(req.body.objectKey || ''),
-    name: String(req.body.name || 'image').slice(0, 160),
-    contentType: String(req.body.contentType || 'image/jpeg').slice(0, 80),
-    size: Number(req.body.size || 0),
-    uploadedAt: new Date().toISOString(),
-  });
-  await writeJson(indexKey, index);
-  res.json({ ok: true });
-}));
-
-app.post('/api/upload/done', auth('owner'), asyncHandler(async (req, res) => {
-  const session = await activeSession(req, res);
-  if (!session) return;
-  session.request.approved = false;
-  await writeJson(`sessions/${session.id}.json`, session);
-  res.json({ ok: true });
-}));
-
-app.get('/api/files', auth('viewer'), asyncHandler(async (req, res) => {
-  const session = await activeSession(req, res);
-  if (!session) return;
-  const index = (await readJson(`index/${session.id}.json`)) || { files: [] };
-  const files = await Promise.all(index.files.slice(0, MAX_FILES).map(async (file) => {
-    const url = await getSignedUrl(
-      s3,
-      new GetObjectCommand({ Bucket: BUCKET, Key: file.objectKey }),
-      { expiresIn: 600 }
-    );
-    const downloadUrl = await getSignedUrl(
-      s3,
-      new GetObjectCommand({
-        Bucket: BUCKET,
-        Key: file.objectKey,
-        ResponseContentDisposition: downloadDisposition(file.name),
-      }),
-      { expiresIn: 600 }
-    );
-    return {
-      id: file.id,
-      name: file.name,
-      contentType: file.contentType,
-      size: file.size,
-      uploadedAt: file.uploadedAt,
-      url,
-      downloadUrl,
-    };
-  }));
-  res.json({ files });
-}));
-
-app.get('/api/files/:id/url', auth('viewer'), asyncHandler(async (req, res) => {
-  const session = await activeSession(req, res);
-  if (!session) return;
-  const index = (await readJson(`index/${session.id}.json`)) || { files: [] };
-  const file = index.files.find((entry) => entry.id === req.params.id);
-  if (!file) return res.status(404).json({ error: 'Gambar tidak ditemukan' });
-  const url = await getSignedUrl(
-    s3,
-    new GetObjectCommand({ Bucket: BUCKET, Key: file.objectKey }),
-    { expiresIn: 600 }
-  );
-  const downloadUrl = await getSignedUrl(
-    s3,
-    new GetObjectCommand({
-      Bucket: BUCKET,
-      Key: file.objectKey,
-      ResponseContentDisposition: downloadDisposition(file.name),
-    }),
-    { expiresIn: 600 }
-  );
-  res.json({ url, downloadUrl, name: file.name, contentType: file.contentType });
 }));
 
 app.delete('/api/session', auth(), asyncHandler(async (req, res) => {
   const session = await readJson(`sessions/${req.sid}.json`);
   if (!session) return res.status(404).json({ error: 'Sesi tidak ditemukan' });
   session.status = 'revoked';
-  session.request = { pending: false, approved: false, requestedAt: null };
   await writeJson(`sessions/${session.id}.json`, session);
+  for (const [relayId, target] of relays) {
+    if (target.sid === req.sid) relays.delete(relayId);
+  }
+  const owner = owners.get(req.sid);
+  if (owner) owner.close();
   res.json({ ok: true });
 }));
 
@@ -381,15 +243,13 @@ app.get('/api/admin/sessions', asyncHandler(async (req, res) => {
   const sessions = await Promise.all(keys.map(async (key) => {
     const session = await readJson(key);
     if (!session) return null;
-    const index = await readJson(`index/${session.id}.json`);
     return {
       id: session.id,
       status: session.status,
       deviceLabel: session.deviceLabel || '',
       createdAt: session.createdAt || null,
       expiresAt: session.expiresAt || null,
-      request: session.request || null,
-      fileCount: index && Array.isArray(index.files) ? index.files.length : 0,
+      ownerOnline: owners.has(session.id),
     };
   }));
 
@@ -401,6 +261,103 @@ app.use((error, req, res, next) => {
   res.status(500).json({ error: 'Server error' });
 });
 
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`RemoteGallery API listening on :${PORT}`);
+// --- WebSocket relay -------------------------------------------------------
+// The owner phone connects here while a session is active. The viewer asks for
+// list/thumbnail/file through the server; no image is stored on the server.
+
+const server = http.createServer(app);
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: MAX_WS_PAYLOAD });
+
+const owners = new Map(); // sid -> owner socket
+const relays = new Map(); // relayId -> { sid, viewer, id }
+
+function send(ws, object) {
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(object));
+}
+
+wss.on('connection', (ws) => {
+  let sid = null;
+  let role = null;
+  ws.isAlive = true;
+  ws.on('pong', () => { ws.isAlive = true; });
+
+  ws.on('message', async (raw, isBinary) => {
+    if (isBinary) return;
+    let msg;
+    try {
+      msg = JSON.parse(raw.toString());
+    } catch (error) {
+      return;
+    }
+
+    if (msg.type === 'auth') {
+      try {
+        const payload = jwt.verify(String(msg.token || ''), JWT_SECRET);
+        const session = await readJson(`sessions/${payload.sid}.json`);
+        if (!session || session.status !== 'active' || Date.now() > session.expiresAt) {
+          send(ws, { type: 'error', error: 'Sesi tidak aktif' });
+          ws.close();
+          return;
+        }
+        sid = payload.sid;
+        role = payload.role;
+        send(ws, { type: 'authOk', role });
+        if (role === 'owner') owners.set(sid, ws);
+      } catch (error) {
+        send(ws, { type: 'error', error: 'Token tidak valid' });
+        ws.close();
+      }
+      return;
+    }
+
+    if (!sid || !role) return;
+
+    if (role === 'viewer' && ['list', 'thumb', 'file'].includes(msg.type)) {
+      const owner = owners.get(sid);
+      if (!owner || owner.readyState !== WebSocket.OPEN) {
+        send(ws, { type: 'error', id: msg.id, error: 'Pemilik sedang offline' });
+        return;
+      }
+      const relayId = crypto.randomUUID();
+      relays.set(relayId, { sid, viewer: ws, id: msg.id });
+      send(owner, {
+        type: msg.type,
+        relayId,
+        id: msg.id,
+        fileId: msg.fileId || '',
+      });
+      return;
+    }
+
+    if (role === 'owner' && msg.relayId && (msg.type === 'error' || msg.type.endsWith('Result'))) {
+      const target = relays.get(msg.relayId);
+      relays.delete(msg.relayId);
+      if (target) {
+        send(target.viewer, Object.assign({}, msg, { id: target.id, relayId: undefined }));
+      }
+    }
+  });
+
+  ws.on('close', () => {
+    if (sid && role === 'owner' && owners.get(sid) === ws) owners.delete(sid);
+    for (const [relayId, target] of relays) {
+      if (target.viewer === ws) relays.delete(relayId);
+    }
+  });
+});
+
+const heartbeat = setInterval(() => {
+  for (const ws of wss.clients) {
+    if (!ws.isAlive) {
+      ws.terminate();
+      continue;
+    }
+    ws.isAlive = false;
+    ws.ping();
+  }
+}, 30000);
+wss.on('close', () => clearInterval(heartbeat));
+
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`RemoteGallery API + relay listening on :${PORT}`);
 });

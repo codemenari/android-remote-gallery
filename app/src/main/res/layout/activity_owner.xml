@@ -16,7 +16,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
-        android:text="Masukkan kode 6 digit yang ditampilkan viewer, lalu tekan Pair. Setiap permintaan gambar akan muncul dialog persetujuan."
+        android:text="Masukkan kode 6 digit yang ditampilkan viewer, lalu tekan Pair. Satu persetujuan berlaku untuk seluruh sesi; viewer bisa melihat dan mengunduh gambar langsung dari perangkat ini."
         android:textSize="14sp" />
 
     <EditText

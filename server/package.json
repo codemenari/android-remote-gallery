@@ -16,6 +16,7 @@
     "@aws-sdk/s3-request-presigner": "^3.637.0",
     "cors": "^2.8.5",
     "express": "^4.19.2",
-    "jsonwebtoken": "^9.0.2"
+    "jsonwebtoken": "^9.0.2",
+    "ws": "^8.18.0"
   }
 }

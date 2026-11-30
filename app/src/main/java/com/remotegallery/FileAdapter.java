@@ -9,8 +9,6 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
-import com.bumptech.glide.Glide;
-
 import java.util.ArrayList;
 import java.util.List;
 
@@ -43,12 +41,12 @@ public class FileAdapter extends RecyclerView.Adapter<FileAdapter.ViewHolder> {
     @Override
     public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
         FileItem item = items.get(position);
-        holder.name.setText(item.name);
-        Glide.with(holder.itemView)
-                .load(item.url)
-                .centerCrop()
-                .placeholder(R.drawable.ic_launcher)
-                .into(holder.thumb);
+        holder.name.setText(item.name + " (" + item.size / 1024 + " KB)");
+        if (item.thumb != null) {
+            holder.thumb.setImageBitmap(item.thumb);
+        } else {
+            holder.thumb.setImageResource(R.drawable.ic_launcher);
+        }
         holder.itemView.setOnClickListener(v -> listener.click(item));
     }
 

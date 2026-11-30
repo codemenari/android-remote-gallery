@@ -1,6 +1,6 @@
-# RemoteGallery API
+# RemoteGallery API + Relay
 
-Backend kecil untuk aplikasi Android RemoteGallery. Berjalan di Railway dengan Railway Storage Bucket (S3-compatible).
+Backend untuk aplikasi Android RemoteGallery. Berjalan di Railway dengan Railway Storage Bucket (S3-compatible) yang dipakai **hanya untuk metadata sesi**. Gambar tidak disimpan di server maupun bucket.
 
 Saat membuat service di Railway, set **Root Directory = `server`** agar `package.json` dan `railway.json` di folder ini yang dipakai.
 
@@ -17,7 +17,7 @@ Salin `.env.example` menjadi `.env` untuk menjalankan lokal, atau isi variabel d
 - `DASHBOARD_TOKEN` — token untuk tab Admin; kosongkan untuk menonaktifkan
 - `PORT` — default `3000`
 
- Railway akan menyediakan variabel bucket sebagai *variable reference* ke service. Bucket bersifat privat; semua akses file memakai presigned URL berumur 10 menit.
+Railway menyediakan variabel bucket sebagai *variable reference* ke service.
 
 ## Jalankan lokal
 
@@ -25,42 +25,56 @@ Salin `.env.example` menjadi `.env` untuk menjalankan lokal, atau isi variabel d
 cd server
 npm install
 Copy-Item .env.example .env
-# isi .env
+# isi .env dengan kredensial bucket
 npm run dev
 ```
 
 Cek: `curl http://localhost:3000/health`
 
-## Endpoint
+## Endpoint HTTP
 
 | Method | Path | Role | Fungsi |
 |---|---|---|---|
 | GET | `/health` | — | Health check |
 | POST | `/api/pair` | — | Viewer minta sesi; dapat kode 6 digit + viewerToken |
 | POST | `/api/pair/approve` | — | Owner memasukkan kode; dapat ownerToken |
-| GET | `/api/session` | viewer/owner | Status sesi + status permintaan |
-| POST | `/api/request` | viewer | Minta daftar gambar |
-| POST | `/api/request/respond` | owner | Izinkan / tolak permintaan |
-| POST | `/api/upload-url` | owner | Dapat presigned PUT URL |
-| POST | `/api/files` | owner | Daftarkan metadata gambar |
-| POST | `/api/upload/done` | owner | Tutup izin upload |
-| GET | `/api/files` | viewer | Daftar gambar + presigned GET URL |
-| GET | `/api/files/:id/url` | viewer | URL segar untuk buka/download |
+| GET | `/api/session` | viewer/owner | Status sesi + `ownerOnline` |
 | DELETE | `/api/session` | viewer/owner | Cabut sesi |
+| GET | `/api/admin/sessions` | `DASHBOARD_TOKEN` | Ringkasan sesi |
+
+## Protokol WebSocket `/ws`
+
+Koneksi dibuka di `wss://<domain>/ws`. Pesan pertama wajib:
+
+```json
+{ "type": "auth", "token": "<JWT>", "role": "owner" | "viewer" }
+```
+
+Balasan sukses: `{ "type": "authOk", "role": "..." }`.
+
+Viewer mengirim permintaan; server meneruskannya ke owner yang sedang terhubung pada sesi yang sama, lalu meneruskan balasan kembali ke viewer. `relayId` dipakai server untuk mencocokkan balasan, `id` dipakai klien untuk mencocokkan respons.
+
+| Arah | `type` | Isi penting |
+|---|---|---|
+| viewer → owner | `list` | — |
+| owner → viewer | `listResult` | `files: [{id, name, contentType, size}]` |
+| viewer → owner | `thumb` | `fileId` |
+| owner → viewer | `thumbResult` | `fileId`, `contentType`, `data` (base64 JPEG) |
+| viewer → owner | `file` | `fileId` |
+| owner → viewer | `fileResult` | `fileId`, `name`, `contentType`, `data` (base64) |
+| kedua arah | `error` | `error` |
+
+Jika owner offline, viewer mendapat `{ "type": "error", "id": "...", "error": "Pemilik sedang offline" }`. Batas frame 20 MB; gambar lebih dari 10 MB ditolak owner.
 
 ## Dashboard web
 
-Buka URL publik service di browser (`https://<service>.up.railway.app/`). Halaman yang sama melayani dua panel:
+Buka URL publik service di browser (`https://<service>.up.railway.app/`).
 
-- **Viewer**: tekan *Minta akses*, berikan kode 6 digit ke aplikasi pemilik, lalu pemilik menyetujui di HP. Setelah itu tekan *Minta daftar gambar* untuk melihat dan mengunduh gambar. Alurnya tetap sama seperti aplikasi Android — tidak ada akses tanpa persetujuan.
-- **Admin**: masukkan `DASHBOARD_TOKEN` untuk melihat ringkasan sesi (status, perangkat, jumlah gambar, waktu kedaluwarsa). Kode pairing sengaja tidak ditampilkan.
-
-Tambahan endpoint:
-
-| Method | Path | Fungsi |
-|---|---|---|
-| GET | `/api/admin/sessions` | Ringkasan sesi (butuh `Bearer DASHBOARD_TOKEN`) |
+- **Viewer**: *Minta akses* → kode 6 digit → pemilik menyetujui di HP → daftar gambar langsung dimuat lewat WebSocket. Tombol **Download** mengambil file dari HP pemilik dan menyimpannya di browser.
+- **Admin**: masukkan `DASHBOARD_TOKEN` untuk melihat status sesi, perangkat, dan apakah pemilik sedang online. Kode pairing sengaja tidak ditampilkan.
 
 ## Catatan biaya
 
-Paket Free Railway memberi kredit $1/bulan dan service tidur saat idle. Pasang **Hard Usage Limit** di dashboard agar tidak melebihi kredit. Upload dari HP langsung ke bucket via presigned URL tidak dikenakan *service egress*.
+Paket Free Railway memberi kredit $1/bulan dan service tidur saat idle. Saat kredit habis, service berhenti otomatis sampai siklus berikutnya. Karena hard limit minimum Railway adalah $10, untuk paket Free gunakan **Custom email alert** di https://railway.com/workspace/usage → **Set Usage Limits** → **Compute Usage**.
+
+Byte gambar lewat relay WebSocket ikut egress service. Untuk pemakaian wajar (beberapa gambar per sesi) kredit Free biasanya cukup; hindari mengunduh galeri besar berulang kali.

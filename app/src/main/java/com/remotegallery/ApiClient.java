@@ -2,8 +2,6 @@ package com.remotegallery;
 
 import org.json.JSONObject;
 
-import java.io.ByteArrayOutputStream;
-import java.io.InputStream;
 import java.util.concurrent.TimeUnit;
 
 import okhttp3.MediaType;
@@ -12,7 +10,7 @@ import okhttp3.Request;
 import okhttp3.RequestBody;
 import okhttp3.Response;
 
-/** Small HTTP helper for the RemoteGallery API and for presigned S3 URLs. */
+/** Small HTTP helper for the RemoteGallery API (pairing and session control). */
 public final class ApiClient {
 
     private static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
@@ -76,31 +74,4 @@ public final class ApiClient {
         }
     }
 
-    public static void uploadBytes(String url, byte[] bytes, String contentType) throws Exception {
-        Request request = new Request.Builder()
-                .url(url)
-                .put(RequestBody.create(bytes, MediaType.get(contentType)))
-                .build();
-        try (Response response = CLIENT.newCall(request).execute()) {
-            if (!response.isSuccessful()) {
-                throw new Exception("Upload gagal: HTTP " + response.code());
-            }
-        }
-    }
-
-    public static byte[] downloadBytes(String url) throws Exception {
-        Request request = new Request.Builder().url(url).get().build();
-        try (Response response = CLIENT.newCall(request).execute()) {
-            if (!response.isSuccessful()) {
-                throw new Exception("Download gagal: HTTP " + response.code());
-            }
-            if (response.body() == null) return new byte[0];
-            InputStream in = response.body().byteStream();
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buffer = new byte[8192];
-            int read;
-            while ((read = in.read(buffer)) != -1) out.write(buffer, 0, read);
-            return out.toByteArray();
-        }
-    }
 }
