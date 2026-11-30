@@ -4,22 +4,13 @@
 
     <string name="api_url_default">https://android-remote-gallery-production.up.railway.app/</string>
     <string name="hint_api_url">URL API Railway (https://…)</string>
-    <string name="btn_owner">Pemilik perangkat</string>
-    <string name="btn_viewer">Perangkat lain (viewer)</string>
-    <string name="btn_save_url">Simpan URL</string>
 
     <string name="hint_pair_code">Kode 6 digit dari viewer</string>
     <string name="btn_pair">Pair &amp; izinkan</string>
     <string name="btn_revoke">Cabut sesi</string>
     <string name="status_idle">Belum terhubung</string>
 
-    <string name="btn_request_access">Minta akses</string>
-    <string name="btn_refresh">Muat ulang</string>
-
-    <string name="cancel">Batal</string>
-    <string name="ok">OK</string>
-
     <string name="channel_name">Sesi RemoteGallery aktif</string>
     <string name="notification_title">Sesi aktif</string>
-    <string name="notification_text">Perangkat lain sedang terhubung. Ketuk untuk mencabut.</string>
+    <string name="notification_text">Viewer web sedang terhubung. Ketuk untuk mencabut.</string>
 </resources>

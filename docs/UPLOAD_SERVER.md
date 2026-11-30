@@ -1,6 +1,6 @@
 # Tutorial: Deploy Server RemoteGallery ke Railway
 
-Panduan menaruh server RemoteGallery ke Railway, menghubungkannya dengan Railway Storage Bucket, dan menguji alur **remote browse** dari Android maupun dashboard web.
+Panduan menaruh server RemoteGallery ke Railway, menghubungkannya dengan Railway Storage Bucket, dan menguji alur **remote browse** dari dashboard web ke HP Android.
 
 > **Konsep penting:** gambar tidak di-upload ke server. HP pemilik tetap menjadi sumber file. Server hanya menjadi jembatan WebSocket antara viewer dan pemilik. Bucket dipakai hanya untuk metadata sesi.
 
@@ -82,22 +82,22 @@ Jangan mengisi `PORT` manual. Railway menyuntik `PORT` sendiri dan kode sudah me
 
 ## 7. Pasang URL di aplikasi Android
 
-1. Buka aplikasi → halaman utama.
-2. Isi **URL API Railway** dengan `https://<service>.up.railway.app`.
-3. Tekan **Simpan URL**.
+1. Buka aplikasi — langsung masuk ke halaman **Pemilik perangkat** (tidak ada menu/tombol pembuka).
+2. Isi **URL API Railway** dengan `https://<service>.up.railway.app` jika berbeda dari nilai bawaan.
+3. URL disimpan otomatis saat menekan **Pair & izinkan**.
 4. URL harus `https://` karena manifest memakai `usesCleartextTraffic="false"`. Alamat WebSocket (`wss://…/ws`) diturunkan otomatis dari URL ini.
 
 ## 8. Uji alur lengkap
 
-1. Install APK di perangkat pemilik, dan opsional di perangkat viewer.
-2. Di pemilik: buka **PEMILIK PERANGKAT**, berikan izin **Foto dan video** jika diminta.
-3. Di viewer (HP kedua atau dashboard browser): tekan *Minta akses* → catat kode 6 digit.
-4. Pemilik: masukkan kode → **Pair & izinkan**. Satu persetujuan ini berlaku untuk seluruh sesi.
-5. Viewer langsung melihat daftar gambar milik pemilik beserta thumbnail.
-6. Viewer mengetuk gambar → file dikirim dari HP pemilik → tersimpan di `Downloads` (atau diunduh browser).
-7. Pemilik atau viewer bisa menekan **Cabut sesi** kapan saja.
+1. Install APK di HP yang galerinya ingin dilihat (perangkat sumber). Aplikasi Android hanya berperan sebagai pemilik/sumber — viewer ada di browser.
+2. Di HP sumber: buka aplikasi (langsung masuk halaman Pemilik), isi URL Railway jika perlu, lalu berikan izin **Foto dan video** jika diminta.
+3. Di browser (dashboard web): tekan *Minta akses* → catat kode 6 digit.
+4. Di HP sumber: masukkan kode → **Pair & izinkan**. Satu persetujuan ini berlaku untuk seluruh sesi.
+5. Dashboard langsung menampilkan daftar gambar dari galeri HP sumber beserta thumbnail.
+6. Tekan **Download** pada gambar → file dikirim dari HP sumber dan disimpan oleh browser.
+7. Pemilik (dari aplikasi) atau viewer (dari dashboard) bisa menekan **Cabut sesi** kapan saja.
 
-Jika pemilik offline, viewer menampilkan pesan *menunggu pemilik online*. Tidak ada gambar yang dikirim tanpa sesi aktif dan persetujuan pairing.
+Jika HP sumber offline atau aplikasinya tertutup, dashboard menampilkan pesan *menunggu pemilik online*. Tidak ada gambar yang dikirim tanpa sesi aktif dan persetujuan pairing.
 
 ## 9. Cara kerja remote browse
 

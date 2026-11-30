@@ -68,7 +68,7 @@ Jika owner offline, viewer mendapat `{ "type": "error", "id": "...", "error": "P
 
 ## Dashboard web
 
-Buka URL publik service di browser (`https://<service>.up.railway.app/`).
+Buka URL publik service di browser (`https://<service>.up.railway.app/`). Dashboard ini adalah **viewer**; aplikasi Android hanya berperan sebagai perangkat sumber/pemilik.
 
 - **Viewer**: *Minta akses* → kode 6 digit → pemilik menyetujui di HP → daftar gambar langsung dimuat lewat WebSocket. Tombol **Download** mengambil file dari HP pemilik dan menyimpannya di browser.
 - **Admin**: masukkan `DASHBOARD_TOKEN` untuk melihat status sesi, perangkat, dan apakah pemilik sedang online. Kode pairing sengaja tidak ditampilkan.

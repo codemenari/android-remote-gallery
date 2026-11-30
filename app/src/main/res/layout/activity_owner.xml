@@ -20,10 +20,20 @@
         android:textSize="14sp" />
 
     <EditText
+        android:id="@+id/apiUrl"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:hint="@string/hint_api_url"
+        android:inputType="textUri"
+        android:singleLine="true"
+        android:textSize="14sp" />
+
+    <EditText
         android:id="@+id/codeInput"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="20dp"
+        android:layout_marginTop="16dp"
         android:hint="@string/hint_pair_code"
         android:inputType="number"
         android:maxLength="6"

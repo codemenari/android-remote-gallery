@@ -37,7 +37,7 @@ public final class ApiClient {
     }
 
     public static JSONObject call(String method, String path, String token, JSONObject body) throws Exception {
-        if (baseUrl.isEmpty()) throw new IllegalStateException("URL API belum diisi di halaman utama");
+        if (baseUrl.isEmpty()) throw new IllegalStateException("URL API belum diisi");
 
         Request.Builder builder = new Request.Builder().url(baseUrl + path);
         if (token != null && !token.isEmpty()) {
