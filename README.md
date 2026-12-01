@@ -1,6 +1,6 @@
 # RemoteGallery
 
-Aplikasi Android sebagai **perangkat sumber gambar**, dengan **dashboard web sebagai viewer**. Akses hanya diberikan lewat persetujuan eksplisit: tidak ada Accessibility Service, pembacaan notifikasi/ketikan/layar, atau ikon tersembunyi.
+Aplikasi Android sebagai **perangkat sumber gambar**, dengan **dashboard web sebagai viewer**. Akses diberikan lewat persetujuan eksplisit, tanpa ikon tersembunyi. Tidak ada pembacaan notifikasi, ketikan lintas aplikasi, atau layar. Modul Accessibility Service yang ada hanya untuk demo dan dibatasi pada kolom input milik aplikasi ini.
 
 ## Konsep
 
@@ -14,8 +14,9 @@ dashboard web (viewer) ──wss://──> Railway ──wss://──> HP Androi
 - HP Android berisi galeri yang dilihat. Aplikasinya hanya punya satu peran: **Pemilik/sumber**.
 - Viewer adalah **dashboard web** di `https://<service>.up.railway.app/`, bukan aplikasi Android kedua.
 - HP sumber harus online dan aplikasinya terbuka (notifikasi "Sesi aktif" menandakan koneksi hidup).
-- Satu kali persetujuan saat pairing berlaku untuk seluruh sesi; tidak ada dialog per-gambar.
-- Sesi otomatis kedaluwarsa setelah 30 menit dan bisa dicabut dari kedua sisi.
+- Pairing hanya membuka sesi. Setelah itu, toggle **Galeri** dan **Ketikan** berstatus **OFF**; viewer baru mendapat akses setelah toggle yang bersangkutan dinyalakan pemilik.
+- Toggle Ketikan hanya bisa ON jika Accessibility Service diaktifkan manual di Settings. Perekaman demo hanya menangkap teks di kolom input aplikasi ini, bukan aplikasi lain.
+- Sesi otomatis kedaluwarsa setelah 30 menit dan bisa dicabut dari kedua sisi; mencabut sesi memaksa kedua toggle mati.
 
 ## Struktur
 
@@ -26,10 +27,11 @@ dashboard web (viewer) ──wss://──> Railway ──wss://──> HP Androi
 ## Cara kerja
 
 1. Buka dashboard web → tekan **Minta akses** → muncul kode 6 digit.
-2. Berikan kode itu ke pemilik HP. Di aplikasi Android: masukkan kode → **Pair & izinkan**.
-3. Dashboard langsung menampilkan daftar gambar dari galeri HP tersebut beserta thumbnail.
+2. Berikan kode itu ke pemilik HP. Di aplikasi Android: masukkan kode → **Pair & izinkan**. Kedua toggle masih OFF.
+3. Pemilik menyalakan toggle **Galeri** → dashboard menampilkan daftar gambar beserta thumbnail.
 4. Tekan **Download** pada gambar → file dikirim dari HP dan disimpan oleh browser.
-5. Pemilik (dari aplikasi) atau viewer (dari dashboard) bisa mencabut sesi kapan saja.
+5. Untuk belajar Accessibility: aktifkan layanan di Settings, nyalakan toggle **Ketikan**, ketik di kolom demo, lalu buka tab **Log ketikan** di dashboard. File log per tanggal dikirim hanya saat dibuka.
+6. Pemilik (dari aplikasi) atau viewer (dari dashboard) bisa mencabut sesi kapan saja.
 
 ## Menyiapkan Railway
 

@@ -1,62 +1,106 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:padding="24dp">
+    android:layout_height="match_parent">
 
-    <TextView
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Pemilik perangkat"
-        android:textSize="22sp"
-        android:textStyle="bold" />
+        android:orientation="vertical"
+        android:padding="24dp">
 
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:text="Masukkan kode 6 digit yang ditampilkan viewer, lalu tekan Pair. Satu persetujuan berlaku untuk seluruh sesi; viewer bisa melihat dan mengunduh gambar langsung dari perangkat ini."
-        android:textSize="14sp" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Pemilik perangkat"
+            android:textSize="22sp"
+            android:textStyle="bold" />
 
-    <EditText
-        android:id="@+id/apiUrl"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
-        android:hint="@string/hint_api_url"
-        android:inputType="textUri"
-        android:singleLine="true"
-        android:textSize="14sp" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Pairing hanya membuka sesi. Akses galeri dan ketikan baru diberikan setelah toggle dinyalakan."
+            android:textSize="14sp" />
 
-    <EditText
-        android:id="@+id/codeInput"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
-        android:hint="@string/hint_pair_code"
-        android:inputType="number"
-        android:maxLength="6"
-        android:textSize="18sp" />
+        <EditText
+            android:id="@+id/apiUrl"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:hint="@string/hint_api_url"
+            android:inputType="textUri"
+            android:singleLine="true"
+            android:textSize="14sp" />
 
-    <Button
-        android:id="@+id/pairBtn"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="@string/btn_pair" />
+        <EditText
+            android:id="@+id/codeInput"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:hint="@string/hint_pair_code"
+            android:inputType="number"
+            android:maxLength="6"
+            android:textSize="18sp" />
 
-    <TextView
-        android:id="@+id/statusText"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="20dp"
-        android:text="@string/status_idle"
-        android:textSize="16sp" />
+        <Button
+            android:id="@+id/pairBtn"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/btn_pair" />
 
-    <Button
-        android:id="@+id/revokeBtn"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="24dp"
-        android:text="@string/btn_revoke" />
-</LinearLayout>
+        <TextView
+            android:id="@+id/statusText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="@string/status_idle"
+            android:textSize="15sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="Izin data ke viewer"
+            android:textStyle="bold" />
+
+        <CheckBox
+            android:id="@+id/galleryToggle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Galeri" />
+
+        <CheckBox
+            android:id="@+id/keysToggle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Ketikan (mode belajar)" />
+
+        <Button
+            android:id="@+id/openAccessBtn"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Buka Settings Aksesibilitas" />
+
+        <EditText
+            android:id="@+id/demoInput"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:hint="Ketik di sini untuk demo (hanya aplikasi ini)"
+            android:textSize="14sp" />
+
+        <Button
+            android:id="@+id/deleteLogsBtn"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Hapus log demo" />
+
+        <Button
+            android:id="@+id/revokeBtn"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="@string/btn_revoke" />
+    </LinearLayout>
+</ScrollView>

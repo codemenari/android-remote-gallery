@@ -1,9 +1,13 @@
 package com.remotegallery;
 
 import android.Manifest;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
+import android.widget.CheckBox;
+import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -21,6 +25,8 @@ public class OwnerActivity extends AppCompatActivity {
     private EditText apiUrl;
     private EditText codeInput;
     private TextView statusText;
+    private CheckBox galleryToggle;
+    private CheckBox keysToggle;
 
     private final ActivityResultLauncher<String> notificationPermission =
             registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
@@ -35,6 +41,8 @@ public class OwnerActivity extends AppCompatActivity {
         apiUrl = findViewById(R.id.apiUrl);
         codeInput = findViewById(R.id.codeInput);
         statusText = findViewById(R.id.statusText);
+        galleryToggle = findViewById(R.id.galleryToggle);
+        keysToggle = findViewById(R.id.keysToggle);
 
         String saved = SessionStore.get(this, SessionStore.API_BASE);
         if (saved.isEmpty()) saved = getString(R.string.api_url_default);
@@ -43,16 +51,70 @@ public class OwnerActivity extends AppCompatActivity {
 
         findViewById(R.id.pairBtn).setOnClickListener(v -> pair());
         findViewById(R.id.revokeBtn).setOnClickListener(v -> revoke());
+        findViewById(R.id.openAccessBtn).setOnClickListener(v ->
+                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        findViewById(R.id.deleteLogsBtn).setOnClickListener(v -> {
+            LogStore.deleteAll(this);
+            Toast.makeText(this, "Log demo dihapus", Toast.LENGTH_SHORT).show();
+        });
+
+        galleryToggle.setOnCheckedChangeListener(this::onToggle);
+        keysToggle.setOnCheckedChangeListener(this::onToggle);
 
         requestMediaPermissionIfNeeded();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS);
         }
 
-        if (!SessionStore.get(this, SessionStore.OWNER_TOKEN).isEmpty()) {
+        refreshConsentUi();
+
+        if (SessionStore.isPaired(this)) {
             statusText.setText("Status: active");
             SessionService.start(this);
         }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        refreshConsentUi();
+    }
+
+    private void refreshConsentUi() {
+        boolean paired = SessionStore.isPaired(this);
+        galleryToggle.setOnCheckedChangeListener(null);
+        keysToggle.setOnCheckedChangeListener(null);
+        galleryToggle.setEnabled(paired);
+        keysToggle.setEnabled(paired);
+        if (!paired) {
+            galleryToggle.setChecked(false);
+            keysToggle.setChecked(false);
+        } else {
+            galleryToggle.setChecked(SessionStore.getBool(this, SessionStore.GALLERY_ENABLED));
+            keysToggle.setChecked(SessionStore.getBool(this, SessionStore.KEYS_ENABLED));
+        }
+        galleryToggle.setOnCheckedChangeListener(this::onToggle);
+        keysToggle.setOnCheckedChangeListener(this::onToggle);
+    }
+
+    private void onToggle(CompoundButton button, boolean checked) {
+        if (!SessionStore.isPaired(this)) {
+            button.setChecked(false);
+            Toast.makeText(this, "Pairing dulu sebelum memberi izin", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (button == keysToggle && checked && !LogAccessibilityService.isEnabled(this)) {
+            button.setChecked(false);
+            Toast.makeText(this, "Aktifkan layanan aksesibilitas di Settings dulu", Toast.LENGTH_LONG).show();
+            return;
+        }
+        String key = button == galleryToggle
+                ? SessionStore.GALLERY_ENABLED : SessionStore.KEYS_ENABLED;
+        SessionStore.setBool(this, key, checked);
+        SessionService.start(this);
+        statusText.setText(checked
+                ? "Status: izin diberikan ke viewer"
+                : "Status: izin dicabut dari viewer");
     }
 
     private void requestMediaPermissionIfNeeded() {
@@ -112,8 +174,9 @@ public class OwnerActivity extends AppCompatActivity {
                 JSONObject result = ApiClient.call("POST", "/api/pair/approve", null, body);
                 SessionStore.set(this, SessionStore.OWNER_TOKEN, result.getString("ownerToken"));
                 runOnUiThread(() -> {
-                    statusText.setText("Status: active");
-                    Toast.makeText(this, "Sesi aktif. Viewer bisa melihat galeri Anda.", Toast.LENGTH_SHORT).show();
+                    statusText.setText("Status: aktif. Nyalakan toggle untuk memberi akses.");
+                    Toast.makeText(this, "Pairing berhasil. Izin data masih OFF.", Toast.LENGTH_SHORT).show();
+                    refreshConsentUi();
                     SessionService.start(this);
                 });
             } catch (Exception e) {
@@ -133,6 +196,7 @@ public class OwnerActivity extends AppCompatActivity {
             runOnUiThread(() -> {
                 SessionService.stop(this);
                 SessionStore.clearTokens(this);
+                refreshConsentUi();
                 statusText.setText("Status: dicabut");
                 Toast.makeText(this, "Sesi dicabut", Toast.LENGTH_SHORT).show();
             });

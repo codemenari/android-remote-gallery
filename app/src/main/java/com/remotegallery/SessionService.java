@@ -70,7 +70,7 @@ public class SessionService extends Service {
         Notification notification = new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_launcher)
                 .setContentTitle(getString(R.string.notification_title))
-                .setContentText(getString(R.string.notification_text))
+                .setContentText(notificationText())
                 .setContentIntent(pi)
                 .setOngoing(true)
                 .build();
@@ -83,6 +83,15 @@ public class SessionService extends Service {
 
         connectBridge();
         startSessionCheck();
+    }
+
+    private String notificationText() {
+        boolean gallery = SessionStore.getBool(this, SessionStore.GALLERY_ENABLED);
+        boolean keys = SessionStore.getBool(this, SessionStore.KEYS_ENABLED);
+        if (gallery && keys) return "Galeri & ketikan aktif";
+        if (gallery) return "Galeri aktif · ketikan nonaktif";
+        if (keys) return "Ketikan aktif · galeri nonaktif";
+        return "Sesi aktif · izin data belum diberikan";
     }
 
     private void connectBridge() {
@@ -139,6 +148,17 @@ public class SessionService extends Service {
         if (relayId.isEmpty()) return;
 
         worker.execute(() -> {
+            boolean galleryRequest = "list".equals(type) || "thumb".equals(type) || "file".equals(type);
+            boolean keysRequest = "logList".equals(type) || "logFile".equals(type);
+            if (galleryRequest && !SessionStore.getBool(this, SessionStore.GALLERY_ENABLED)) {
+                sendError(relayId, "Akses galeri belum dinyalakan pemilik");
+                return;
+            }
+            if (keysRequest && !SessionStore.getBool(this, SessionStore.KEYS_ENABLED)) {
+                sendError(relayId, "Akses ketikan belum dinyalakan pemilik");
+                return;
+            }
+
             JSONObject reply;
             try {
                 if ("list".equals(type)) {
@@ -162,6 +182,20 @@ public class SessionService extends Service {
                             .put("name", describe(fileId)[0])
                             .put("contentType", describe(fileId)[1])
                             .put("data", Base64.encodeToString(bytes, Base64.NO_WRAP));
+                } else if ("logList".equals(type)) {
+                    reply = new JSONObject()
+                            .put("type", "logListResult")
+                            .put("relayId", relayId)
+                            .put("files", LogStore.list(this));
+                } else if ("logFile".equals(type)) {
+                    byte[] bytes = LogStore.read(this, fileId);
+                    reply = new JSONObject()
+                            .put("type", "logFileResult")
+                            .put("relayId", relayId)
+                            .put("fileId", fileId)
+                            .put("name", fileId + ".txt")
+                            .put("contentType", "text/plain")
+                            .put("data", Base64.encodeToString(bytes, Base64.NO_WRAP));
                 } else {
                     return;
                 }
@@ -179,6 +213,19 @@ public class SessionService extends Service {
             RemoteBridge current = bridge;
             if (current != null) current.send(reply);
         });
+    }
+
+    private void sendError(String relayId, String error) {
+        try {
+            JSONObject reply = new JSONObject()
+                    .put("type", "error")
+                    .put("relayId", relayId)
+                    .put("error", error);
+            RemoteBridge current = bridge;
+            if (current != null) current.send(reply);
+        } catch (Exception ignored) {
+            // Nothing useful to do if the error itself cannot be built.
+        }
     }
 
     private JSONArray listImages() {
@@ -284,6 +331,21 @@ public class SessionService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        if (manager != null) {
+            Intent open = new Intent(this, OwnerActivity.class);
+            int flagsPi = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) flagsPi |= PendingIntent.FLAG_IMMUTABLE;
+            PendingIntent pi = PendingIntent.getActivity(this, 0, open, flagsPi);
+            Notification notification = new NotificationCompat.Builder(this, CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_launcher)
+                    .setContentTitle(getString(R.string.notification_title))
+                    .setContentText(notificationText())
+                    .setContentIntent(pi)
+                    .setOngoing(true)
+                    .build();
+            manager.notify(NOTIFICATION_ID, notification);
+        }
         return START_STICKY;
     }
 

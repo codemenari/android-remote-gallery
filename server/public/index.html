@@ -35,6 +35,7 @@
     .hint { font-size: 12px; color: #667085; margin-top: 18px; }
     .error { color: #b3261e; }
     .ok { color: #137333; }
+    pre.log { white-space: pre-wrap; word-break: break-word; background: #f7f9fc; border: 1px solid #e1e6f0; border-radius: 6px; padding: 12px; min-height: 120px; font-size: 13px; }
   </style>
 </head>
 <body>
@@ -45,6 +46,7 @@
 
   <nav>
     <button id="tabViewer" class="active" onclick="showTab('viewer')">Viewer</button>
+    <button id="tabLog" onclick="showTab('log')">Log ketikan</button>
     <button id="tabAdmin" onclick="showTab('admin')">Admin</button>
   </nav>
 
@@ -66,6 +68,19 @@
       <p class="hint">Sesi disimpan di browser ini. HP pemilik harus online dan aplikasinya terbuka agar daftar gambar bisa dimuat.</p>
     </section>
 
+    <section id="log" class="panel">
+      <div id="logStatus" class="status">Belum ada permintaan log</div>
+
+      <div class="row">
+        <button class="action secondary" onclick="requestLogs()">Muat daftar log</button>
+      </div>
+
+      <div id="logFiles"></div>
+      <pre id="logContent" class="log">Pilih tanggal untuk membuka isi log.</pre>
+
+      <p class="hint">Log hanya dibuat di kolom demo aplikasi pemilik, tersimpan di HP pemilik, dan baru dikirim saat pemilik menyalakan toggle Ketikan. Tidak ada ketikan aplikasi lain yang direkam.</p>
+    </section>
+
     <section id="admin" class="panel">
       <div class="row">
         <input id="adminToken" type="password" placeholder="Token admin">
@@ -82,9 +97,10 @@
     let pollTimer = null;
     let socket = null;
     let currentFiles = [];
+    let currentLogs = [];
 
     function showTab(name) {
-      ['viewer', 'admin'].forEach((tab) => {
+      ['viewer', 'log', 'admin'].forEach((tab) => {
         $(tab).classList.toggle('active', tab === name);
         $('tab' + tab.charAt(0).toUpperCase() + tab.slice(1)).classList.toggle('active', tab === name);
       });
@@ -171,8 +187,15 @@
           if (img && msg.data) img.src = 'data:image/jpeg;base64,' + msg.data;
         } else if (msg.type === 'fileResult') {
           saveFile(msg);
+        } else if (msg.type === 'logListResult') {
+          currentLogs = msg.files || [];
+          renderLogs();
+        } else if (msg.type === 'logFileResult') {
+          showLog(msg);
         } else if (msg.type === 'error') {
-          $('status').textContent = 'Error: ' + msg.error;
+          const text = 'Error: ' + msg.error;
+          $('status').textContent = text;
+          $('logStatus').textContent = text;
         }
       };
 
@@ -251,6 +274,73 @@
       $('status').textContent = 'Tersimpan: ' + link.download;
     }
 
+    function requestLogs() {
+      if (!socket || socket.readyState !== WebSocket.OPEN) {
+        $('logStatus').textContent = 'HP pemilik belum online';
+        return;
+      }
+      $('logStatus').textContent = 'Meminta daftar log…';
+      socket.send(JSON.stringify({ type: 'logList', id: 'loglist-' + Date.now() }));
+    }
+
+    function renderLogs() {
+      const target = $('logFiles');
+      target.textContent = '';
+      if (currentLogs.length === 0) {
+        $('logStatus').textContent = 'Belum ada log di perangkat pemilik.';
+        return;
+      }
+      const table = document.createElement('table');
+      const head = document.createElement('tr');
+      ['Tanggal', 'Ukuran', 'Aksi'].forEach((label) => {
+        const th = document.createElement('th');
+        th.textContent = label;
+        head.appendChild(th);
+      });
+      table.appendChild(head);
+
+      currentLogs.forEach((file) => {
+        const row = document.createElement('tr');
+        [file.name, (file.size / 1024).toFixed(1) + ' KB'].forEach((value) => {
+          const td = document.createElement('td');
+          td.textContent = value;
+          row.appendChild(td);
+        });
+        const action = document.createElement('td');
+        const open = document.createElement('button');
+        open.textContent = 'Buka';
+        open.onclick = () => {
+          $('logStatus').textContent = 'Mengirim log ' + file.name + '…';
+          socket.send(JSON.stringify({ type: 'logFile', id: 'logfile-' + file.id, fileId: file.id }));
+        };
+        action.appendChild(open);
+        row.appendChild(action);
+        table.appendChild(row);
+      });
+
+      target.appendChild(table);
+      $('logStatus').textContent = currentLogs.length + ' file log ditemukan.';
+    }
+
+    function showLog(msg) {
+      const bytes = b64ToBytes(msg.data || '');
+      const text = new TextDecoder('utf-8').decode(bytes);
+      $('logContent').textContent = text || '(kosong)';
+      $('logStatus').textContent = 'Dibuka: ' + (msg.name || msg.fileId);
+
+      const blob = new Blob([bytes], { type: 'text/plain' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = msg.name || 'log.txt';
+      link.textContent = 'Download ' + link.download;
+      link.style.display = 'block';
+      link.style.marginTop = '10px';
+      const holder = $('logFiles');
+      holder.appendChild(link);
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    }
+
     async function revoke() {
       const token = localStorage.getItem(KEY_TOKEN);
       if (!token) return;
@@ -261,6 +351,8 @@
         if (pollTimer) clearInterval(pollTimer);
         $('pairCode').textContent = '------';
         $('files').textContent = '';
+        $('logFiles').textContent = '';
+        $('logContent').textContent = 'Pilih tanggal untuk membuka isi log.';
         $('status').textContent = 'Sesi dicabut';
       } catch (error) {
         $('status').textContent = 'Error: ' + error.message;

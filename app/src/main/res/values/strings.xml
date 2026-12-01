@@ -10,6 +10,11 @@
     <string name="btn_revoke">Cabut sesi</string>
     <string name="status_idle">Belum terhubung</string>
 
+    <string name="accessibility_service_description">
+        Mode belajar RemoteGallery. Hanya merekam teks yang diketik di kolom demo aplikasi ini,
+        tidak merekam aplikasi lain, dan hanya saat toggle Ketikan dinyalakan oleh pemilik.
+    </string>
+
     <string name="channel_name">Sesi RemoteGallery aktif</string>
     <string name="notification_title">Sesi aktif</string>
     <string name="notification_text">Viewer web sedang terhubung. Ketuk untuk mencabut.</string>

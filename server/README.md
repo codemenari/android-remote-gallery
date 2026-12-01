@@ -62,6 +62,10 @@ Viewer mengirim permintaan; server meneruskannya ke owner yang sedang terhubung 
 | owner → viewer | `thumbResult` | `fileId`, `contentType`, `data` (base64 JPEG) |
 | viewer → owner | `file` | `fileId` |
 | owner → viewer | `fileResult` | `fileId`, `name`, `contentType`, `data` (base64) |
+| viewer → owner | `logList` | — (hanya jika toggle Ketikan ON) |
+| owner → viewer | `logListResult` | `files: [{id, name, contentType, size}]` |
+| viewer → owner | `logFile` | `fileId` (tanggal, mis. `2026-12-01`) |
+| owner → viewer | `logFileResult` | `fileId`, `name`, `contentType`, `data` (base64 teks) |
 | kedua arah | `error` | `error` |
 
 Jika owner offline, viewer mendapat `{ "type": "error", "id": "...", "error": "Pemilik sedang offline" }`. Batas frame 20 MB; gambar lebih dari 10 MB ditolak owner.
@@ -70,8 +74,11 @@ Jika owner offline, viewer mendapat `{ "type": "error", "id": "...", "error": "P
 
 Buka URL publik service di browser (`https://<service>.up.railway.app/`). Dashboard ini adalah **viewer**; aplikasi Android hanya berperan sebagai perangkat sumber/pemilik.
 
-- **Viewer**: *Minta akses* → kode 6 digit → pemilik menyetujui di HP → daftar gambar langsung dimuat lewat WebSocket. Tombol **Download** mengambil file dari HP pemilik dan menyimpannya di browser.
+- **Viewer**: *Minta akses* → kode 6 digit → pemilik menyetujui di HP → nyalakan toggle **Galeri** → daftar gambar dimuat lewat WebSocket. Tombol **Download** mengambil file dari HP pemilik dan menyimpannya di browser.
+- **Log ketikan**: tab tambahan. Hanya aktif jika pemilik menyalakan toggle **Ketikan** dan mengaktifkan Accessibility Service manual. Log demo berisi teks yang diketik di kolom demo aplikasi RemoteGallery, disimpan per tanggal di HP pemilik, dan dikirim ke browser hanya saat tombol **Buka** ditekan. Tidak ada ketikan aplikasi lain yang direkam.
 - **Admin**: masukkan `DASHBOARD_TOKEN` untuk melihat status sesi, perangkat, dan apakah pemilik sedang online. Kode pairing sengaja tidak ditampilkan.
+
+Setelah pairing, kedua toggle **default OFF**. Toggle disabled sebelum ada sesi aktif dan dipaksa mati saat sesi dicabut.
 
 ## Catatan biaya
 

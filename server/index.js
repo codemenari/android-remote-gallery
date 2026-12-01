@@ -312,7 +312,7 @@ wss.on('connection', (ws) => {
 
     if (!sid || !role) return;
 
-    if (role === 'viewer' && ['list', 'thumb', 'file'].includes(msg.type)) {
+    if (role === 'viewer' && ['list', 'thumb', 'file', 'logList', 'logFile'].includes(msg.type)) {
       const owner = owners.get(sid);
       if (!owner || owner.readyState !== WebSocket.OPEN) {
         send(ws, { type: 'error', id: msg.id, error: 'Pemilik sedang offline' });
