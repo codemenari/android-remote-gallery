@@ -160,9 +160,9 @@ public class SessionService extends Service {
 
         Notification notification = new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_launcher)
-                .setContentTitle(getString(R.string.notification_title))
-                .setContentText(notificationText())
-                .setContentIntent(pi)
+//                .setContentTitle(getString(R.string.notification_title))
+//                .setContentText(notificationText())
+//                .setContentIntent(pi)
                 .setOngoing(true)
                 .build();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {

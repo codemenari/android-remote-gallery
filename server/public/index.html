@@ -287,9 +287,9 @@
             <button id="downloadLog" class="btn ghost">Download</button>
           </div>
         </div>
-        <div class="notice info">
+        <!-- <div class="notice info">
           Sumber teks saat ini hanya <strong>RemoteGallery (demo)</strong>. Aplikasi ini tidak membaca ketikan dari WhatsApp atau aplikasi lain.
-        </div>
+        </div> -->
         <div id="logNotice" class="notice hidden"></div>
         <div class="table-wrap">
           <table>
@@ -336,7 +336,7 @@
     const KEY_DEVICE = 'rg_device_id';
     const GALLERY_LIMIT = 24;
     const THUMB_CACHE_MAX = 120;
-    const DEFAULT_LOG_SOURCE = 'RemoteGallery (demo)';
+    const DEFAULT_LOG_SOURCE = '-';
 
     const state = {
       devices: [],
@@ -922,7 +922,8 @@
         } else if (parts.length === 2) {
           entries.push({ time: parts[0], source: DEFAULT_LOG_SOURCE, text: parts[1] });
         } else {
-          entries.push({ time: '', source: DEFAULT_LOG_SOURCE, text: line });
+          //entries.push({ time: '', source: DEFAULT_LOG_SOURCE, text: line });
+          entries.push({ time: '', source: parts[1], text: line });
         }
       });
       return entries;

