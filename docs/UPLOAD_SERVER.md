@@ -84,20 +84,19 @@ Jangan mengisi `PORT` manual. Railway menyuntik `PORT` sendiri dan kode sudah me
 
 1. Buka aplikasi — langsung masuk ke halaman **Pemilik perangkat** (tidak ada menu/tombol pembuka).
 2. Isi **URL API Railway** dengan `https://<service>.up.railway.app` jika berbeda dari nilai bawaan.
-3. URL disimpan otomatis saat menekan **Pair & izinkan**.
+3. Aplikasi langsung membuat sesi otomatis (tombol **Sambungkan otomatis** tersedia untuk mencoba ulang).
 4. URL harus `https://` karena manifest memakai `usesCleartextTraffic="false"`. Alamat WebSocket (`wss://…/ws`) diturunkan otomatis dari URL ini.
 
 ## 8. Uji alur lengkap
 
 1. Install APK di HP yang galerinya ingin dilihat (perangkat sumber). Aplikasi Android hanya berperan sebagai pemilik/sumber — viewer ada di browser.
 2. Di HP sumber: buka aplikasi (langsung masuk halaman Pemilik), isi URL Railway jika perlu, lalu berikan izin **Foto dan video** jika diminta.
-3. Di browser (dashboard web): tekan *Minta akses* → catat kode 6 digit.
-4. Di HP sumber: masukkan kode → **Pair & izinkan**. Satu persetujuan ini berlaku untuk seluruh sesi.
-5. Dashboard langsung menampilkan daftar gambar dari galeri HP sumber beserta thumbnail.
-6. Tekan **Download** pada gambar → file dikirim dari HP sumber dan disimpan oleh browser.
-7. Pemilik (dari aplikasi) atau viewer (dari dashboard) bisa menekan **Cabut sesi** kapan saja.
+3. Di browser (dashboard web): dashboard otomatis tersambung ke sesi HP pemilik — tidak ada kode pairing.
+4. Nyalakan toggle **Galeri** di HP. Dashboard langsung menampilkan daftar gambar dari galeri HP sumber beserta thumbnail.
+5. Tekan **Download** pada gambar → file dikirim dari HP sumber dan disimpan oleh browser.
+6. Pemilik (dari aplikasi) atau viewer (dari dashboard) bisa menekan **Cabut sesi** kapan saja.
 
-Jika HP sumber offline atau aplikasinya tertutup, dashboard menampilkan pesan *menunggu pemilik online*. Tidak ada gambar yang dikirim tanpa sesi aktif dan persetujuan pairing.
+Jika HP sumber offline atau aplikasinya tertutup, dashboard menampilkan pesan *menunggu pemilik online*. Tidak ada gambar yang dikirim tanpa sesi aktif dan toggle izin yang dinyalakan.
 
 ## 9. Cara kerja remote browse
 
@@ -122,8 +121,8 @@ Tidak ada endpoint upload, tidak ada presigned URL, dan tidak ada file gambar di
 
 | Gejala | Penyebab / solusi |
 |---|---|
-| `401 Token tidak valid` | Sesi lebih dari 30 menit → pairing ulang |
-| `Kode tidak valid atau kedaluwarsa` | Kode hanya berlaku 5 menit → minta kode baru |
+| `401 Token tidak valid` | Token 12 jam kedaluwarsa → aplikasi owner akan menyambung ulang otomatis; jika masih gagal, buka aplikasi |
+| `Pemilik belum terhubung` (409) | HP pemilik belum membuat sesi → buka aplikasi RemoteGallery di HP |
 | `Pemilik sedang offline` | Aplikasi pemilik tertutup atau notifikasi sesi dihapus → buka lagi halaman Pemilik |
 | Daftar gambar kosong | Izin galeri belum diberikan, atau memang tidak ada foto di perangkat |
 | `Gambar tidak bisa dibaca` | File sudah dipindah/dihapus dari galeri pemilik → tekan *Muat ulang daftar* |

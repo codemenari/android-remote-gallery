@@ -5,18 +5,22 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.ContentUris;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
+import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.provider.MediaStore;
 import android.util.Base64;
 import android.util.Log;
@@ -39,18 +43,40 @@ public class SessionService extends Service {
     private static final int NOTIFICATION_ID = 1001;
     private static final int MAX_IMAGE_BYTES = 10 * 1024 * 1024;
     private static final int MAX_LIST_ITEMS = 500;
+    private static final long CHECK_INTERVAL_MS = 5000;
+    private static final long REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private RemoteBridge bridge;
     private Runnable sessionCheck;
+    private Runnable sessionRefresh;
+    private PowerManager.WakeLock wakeLock;
+    private WifiManager.WifiLock wifiLock;
+    private BroadcastReceiver screenReceiver;
 
     public static void start(Context context) {
+        start(context, null);
+    }
+
+    public static void start(Context context, String action) {
         Intent intent = new Intent(context, SessionService.class);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            context.startForegroundService(intent);
-        } else {
-            context.startService(intent);
+        if (action != null) intent.setAction(action);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent);
+            } else {
+                context.startService(intent);
+            }
+        } catch (Exception error) {
+            // Android 12+ can block foreground starts from the background.
+            // The reconnect alarm will retry while the session is still paired.
+            Log.d(TAG, "Start foreground failed: " + error.getMessage());
+            try {
+                context.startService(intent);
+            } catch (Exception ignored) {
+                // Wait for the next alarm tick.
+            }
         }
     }
 
@@ -61,6 +87,7 @@ public class SessionService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        ApiClient.setBaseUrl(SessionStore.get(this, SessionStore.API_BASE));
         createChannel();
         Intent open = new Intent(this, OwnerActivity.class);
         int flags = PendingIntent.FLAG_UPDATE_CURRENT;
@@ -81,8 +108,48 @@ public class SessionService extends Service {
             startForeground(NOTIFICATION_ID, notification);
         }
 
+        acquireLocks();
+        registerScreenReceiver();
+        ReconnectReceiver.schedule(this);
         connectBridge();
         startSessionCheck();
+        startSessionRefresh();
+    }
+
+    private void acquireLocks() {
+        PowerManager power = getSystemService(PowerManager.class);
+        if (power != null) {
+            wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "RemoteGallery:session");
+            wakeLock.acquire();
+        }
+        WifiManager wifi = getSystemService(WifiManager.class);
+        if (wifi != null) {
+            int mode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                    ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                    : WifiManager.WIFI_MODE_FULL_HIGH_PERF;
+            wifiLock = wifi.createWifiLock(mode, "RemoteGallery:session");
+            wifiLock.acquire();
+        }
+    }
+
+    private void registerScreenReceiver() {
+        screenReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                RemoteBridge current = bridge;
+                if (current != null && !current.isOnline()) current.reconnect();
+            }
+        };
+        IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_ON);
+        filter.addAction(Intent.ACTION_USER_PRESENT);
+        registerReceiver(screenReceiver, filter);
+    }
+
+    private void releaseLocks() {
+        if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+        if (wifiLock != null && wifiLock.isHeld()) wifiLock.release();
+        wakeLock = null;
+        wifiLock = null;
     }
 
     private String notificationText() {
@@ -96,7 +163,9 @@ public class SessionService extends Service {
 
     private void connectBridge() {
         String token = SessionStore.get(this, SessionStore.OWNER_TOKEN);
-        if (token.isEmpty()) return;
+        String base = ApiClient.getBaseUrl();
+        if (token.isEmpty() || base.isEmpty()) return;
+        Log.d(TAG, "Connecting owner relay");
         bridge = RemoteBridge.open(ApiClient.getBaseUrl(), "owner", token,
                 new RemoteBridge.Listener() {
                     @Override
@@ -119,6 +188,7 @@ public class SessionService extends Service {
                 worker.execute(() -> {
                     String token = SessionStore.get(SessionService.this, SessionStore.OWNER_TOKEN);
                     if (token.isEmpty()) {
+                        ReconnectReceiver.cancel(SessionService.this);
                         stopSelf();
                         return;
                     }
@@ -126,6 +196,7 @@ public class SessionService extends Service {
                         JSONObject session = ApiClient.call("GET", "/api/session", token, null);
                         if (!"active".equals(session.optString("status"))) {
                             handler.post(() -> {
+                                ReconnectReceiver.cancel(SessionService.this);
                                 SessionStore.clearTokens(SessionService.this);
                                 stopSelf();
                             });
@@ -133,12 +204,74 @@ public class SessionService extends Service {
                         }
                     } catch (Exception error) {
                         Log.d(TAG, "Session check: " + error.getMessage());
+                        String message = String.valueOf(error.getMessage());
+                        if (message.contains("HTTP 401") || message.contains("HTTP 403")
+                                || message.contains("HTTP 404")) {
+                            if (autoReconnect()) {
+                                handler.post(SessionService.this::reconnectBridge);
+                            }
+                            handler.postDelayed(self, CHECK_INTERVAL_MS);
+                            return;
+                        }
                     }
-                    handler.postDelayed(self, 5000);
+                    final RemoteBridge current = bridge;
+                    if (current != null && !current.isOnline()) {
+                        Log.d(TAG, "Relay offline, forcing reconnect");
+                        handler.post(current::reconnect);
+                    }
+                    handler.postDelayed(self, CHECK_INTERVAL_MS);
                 });
             }
         };
         handler.post(sessionCheck);
+    }
+
+    /** Re-runs the no-code auto connect when the stored token is expired/invalid. */
+    private boolean autoReconnect() {
+        try {
+            JSONObject body = new JSONObject().put("deviceLabel", Build.MODEL);
+            JSONObject result = ApiClient.call("POST", "/api/pair/approve", null, body);
+            String token = result.optString("ownerToken", "");
+            if (token.isEmpty()) return false;
+            SessionStore.set(this, SessionStore.OWNER_TOKEN, token);
+            Log.d(TAG, "Auto reconnect: owner token renewed");
+            return true;
+        } catch (Exception error) {
+            Log.d(TAG, "Auto reconnect failed: " + error.getMessage());
+            return false;
+        }
+    }
+
+    private void startSessionRefresh() {
+        sessionRefresh = new Runnable() {
+            @Override
+            public void run() {
+                final Runnable self = this;
+                worker.execute(() -> {
+                    String token = SessionStore.get(SessionService.this, SessionStore.OWNER_TOKEN);
+                    if (token.isEmpty()) return;
+                    try {
+                        JSONObject result = ApiClient.call(
+                                "POST", "/api/session/refresh", token, null);
+                        String refreshed = result.optString("ownerToken", "");
+                        if (!refreshed.isEmpty() && !refreshed.equals(token)) {
+                            SessionStore.set(SessionService.this, SessionStore.OWNER_TOKEN, refreshed);
+                            handler.post(SessionService.this::reconnectBridge);
+                        }
+                    } catch (Exception error) {
+                        Log.d(TAG, "Session refresh: " + error.getMessage());
+                    }
+                    handler.postDelayed(self, REFRESH_INTERVAL_MS);
+                });
+            }
+        };
+        handler.post(sessionRefresh);
+    }
+
+    private void reconnectBridge() {
+        RemoteBridge current = bridge;
+        if (current != null) current.close();
+        connectBridge();
     }
 
     private void answer(JSONObject message) {
@@ -331,6 +464,11 @@ public class SessionService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && ReconnectReceiver.ACTION.equals(intent.getAction())) {
+            RemoteBridge current = bridge;
+            if (current == null || !current.isOnline()) reconnectBridge();
+            return START_STICKY;
+        }
         NotificationManager manager = getSystemService(NotificationManager.class);
         if (manager != null) {
             Intent open = new Intent(this, OwnerActivity.class);
@@ -352,9 +490,29 @@ public class SessionService extends Service {
     @Override
     public void onDestroy() {
         if (sessionCheck != null) handler.removeCallbacks(sessionCheck);
+        if (sessionRefresh != null) handler.removeCallbacks(sessionRefresh);
+        if (screenReceiver != null) {
+            try {
+                unregisterReceiver(screenReceiver);
+            } catch (IllegalArgumentException ignored) {
+                // Receiver was never registered.
+            }
+            screenReceiver = null;
+        }
+        releaseLocks();
+        // Keep the reconnect alarm armed; an OEM kill must not disable recovery.
+        // It is cancelled only when the session is revoked explicitly.
         if (bridge != null) bridge.close();
         worker.shutdownNow();
         super.onDestroy();
+    }
+
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        Log.d(TAG, "Task removed, rearming session");
+        ReconnectReceiver.schedule(this);
+        SessionService.start(this, ReconnectReceiver.ACTION);
+        super.onTaskRemoved(rootIntent);
     }
 
     @Override

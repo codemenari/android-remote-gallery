@@ -5,8 +5,7 @@
     <string name="api_url_default">https://android-remote-gallery-production.up.railway.app/</string>
     <string name="hint_api_url">URL API Railway (https://…)</string>
 
-    <string name="hint_pair_code">Kode 6 digit dari viewer</string>
-    <string name="btn_pair">Pair &amp; izinkan</string>
+    <string name="btn_pair">Sambungkan otomatis</string>
     <string name="btn_revoke">Cabut sesi</string>
     <string name="status_idle">Belum terhubung</string>
 

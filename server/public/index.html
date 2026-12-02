@@ -55,17 +55,14 @@
       <div id="status" class="status">Belum terhubung</div>
 
       <div class="row">
-        <button class="action" onclick="pair()">Minta akses</button>
+        <button class="action" onclick="pair()">Sambungkan otomatis</button>
         <button class="action secondary" onclick="requestList()">Muat ulang daftar</button>
         <button class="action danger" onclick="revoke()">Cabut sesi</button>
       </div>
 
-      <div>Kode pairing (berikan ke pemilik):</div>
-      <div id="pairCode" class="code">------</div>
-
       <div id="files" class="grid"></div>
 
-      <p class="hint">Sesi disimpan di browser ini. HP pemilik harus online dan aplikasinya terbuka agar daftar gambar bisa dimuat.</p>
+      <p class="hint">Tidak ada kode pairing. Dashboard otomatis tersambung ke sesi HP pemilik. Akses gambar dan log tetap menunggu toggle Galeri/Ketikan dinyalakan di HP.</p>
     </section>
 
     <section id="log" class="panel">
@@ -87,7 +84,7 @@
         <button class="action" onclick="loadAdmin()">Muat sesi</button>
       </div>
       <div id="adminResult"></div>
-      <p class="hint">Token admin diatur lewat variabel <code>DASHBOARD_TOKEN</code> di Railway. Kode pairing sengaja tidak ditampilkan.</p>
+      <p class="hint">Token admin diatur lewat variabel <code>DASHBOARD_TOKEN</code> di Railway.</p>
     </section>
   </main>
 
@@ -122,13 +119,21 @@
     }
 
     async function pair() {
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
       try {
         const result = await api('POST', '/api/pair');
         localStorage.setItem(KEY_TOKEN, result.viewerToken);
-        $('pairCode').textContent = result.code;
-        $('status').textContent = 'Menunggu persetujuan pemilik…';
+        $('status').textContent = 'Tersambung · menunggu pemilik online…';
         startPoll();
       } catch (error) {
+        if (String(error.message).includes('Pemilik belum terhubung')) {
+          $('status').textContent = 'Menunggu HP pemilik tersambung…';
+          setTimeout(pair, 3000);
+          return;
+        }
         $('status').textContent = 'Error: ' + error.message;
       }
     }
@@ -140,6 +145,26 @@
         if (!token) return;
         try {
           const session = await api('GET', '/api/session', token);
+          if (session.expiresAt && Date.now() > session.expiresAt) {
+            closeSocket();
+            localStorage.removeItem(KEY_TOKEN);
+            if (pollTimer) {
+              clearInterval(pollTimer);
+              pollTimer = null;
+            }
+            pair();
+            return;
+          }
+          if (session.current === false) {
+            closeSocket();
+            localStorage.removeItem(KEY_TOKEN);
+            if (pollTimer) {
+              clearInterval(pollTimer);
+              pollTimer = null;
+            }
+            pair();
+            return;
+          }
           if (session.status === 'active') {
             $('status').textContent = session.ownerOnline
               ? 'Terhubung · pemilik online'
@@ -148,8 +173,24 @@
           } else if (session.status === 'revoked') {
             $('status').textContent = 'Sesi dicabut';
             closeSocket();
+            localStorage.removeItem(KEY_TOKEN);
+            if (pollTimer) {
+              clearInterval(pollTimer);
+              pollTimer = null;
+            }
           }
         } catch (error) {
+          const message = String(error.message);
+          if (/Token|Sesi|HTTP 401|HTTP 403|HTTP 404/.test(message)) {
+            closeSocket();
+            localStorage.removeItem(KEY_TOKEN);
+            if (pollTimer) {
+              clearInterval(pollTimer);
+              pollTimer = null;
+            }
+            pair();
+            return;
+          }
           $('status').textContent = 'Error: ' + error.message;
         }
       };
@@ -193,6 +234,16 @@
         } else if (msg.type === 'logFileResult') {
           showLog(msg);
         } else if (msg.type === 'error') {
+          if (/Sesi tidak aktif|Token tidak valid/.test(String(msg.error || ''))) {
+            closeSocket();
+            localStorage.removeItem(KEY_TOKEN);
+            if (pollTimer) {
+              clearInterval(pollTimer);
+              pollTimer = null;
+            }
+            pair();
+            return;
+          }
           const text = 'Error: ' + msg.error;
           $('status').textContent = text;
           $('logStatus').textContent = text;
@@ -349,7 +400,6 @@
         closeSocket();
         localStorage.removeItem(KEY_TOKEN);
         if (pollTimer) clearInterval(pollTimer);
-        $('pairCode').textContent = '------';
         $('files').textContent = '';
         $('logFiles').textContent = '';
         $('logContent').textContent = 'Pilih tanggal untuk membuka isi log.';
@@ -400,6 +450,7 @@
     }
 
     if (localStorage.getItem(KEY_TOKEN)) startPoll();
+    else pair();
   </script>
 </body>
 </html>

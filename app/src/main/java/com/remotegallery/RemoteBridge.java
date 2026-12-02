@@ -1,5 +1,7 @@
 package com.remotegallery;
 
+import android.util.Log;
+
 import org.json.JSONObject;
 
 import java.util.Map;
@@ -63,6 +65,7 @@ public final class RemoteBridge {
         String value = baseUrl == null ? "" : baseUrl.trim();
         while (value.endsWith("/")) value = value.substring(0, value.length() - 1);
         value = value.replaceFirst("^https://", "wss://").replaceFirst("^http://", "ws://");
+        Log.d("WebSocket", value + "/ws");
         return value + "/ws";
     }
 
@@ -71,6 +74,7 @@ public final class RemoteBridge {
         client.newWebSocket(request, new WebSocketListener() {
             @Override
             public void onOpen(WebSocket webSocket, Response response) {
+                Log.d("RemoteGallery", "Relay socket opened");
                 if (closed) {
                     webSocket.close(1000, "closed");
                     return;
@@ -106,6 +110,7 @@ public final class RemoteBridge {
 
             @Override
             public void onFailure(WebSocket webSocket, Throwable error, Response response) {
+                Log.d("RemoteGallery", "Relay failure: " + error.getMessage());
                 lost(webSocket);
             }
         });
@@ -129,6 +134,9 @@ public final class RemoteBridge {
 
     private void handle(JSONObject message) {
         String type = message.optString("type");
+        if ("error".equals(type)) {
+            Log.d("RemoteGallery", "Relay error: " + message.optString("error"));
+        }
         if ("authOk".equals(type)) {
             attempt = 0;
             listener.onState("online");
@@ -166,6 +174,16 @@ public final class RemoteBridge {
 
     public boolean isOnline() {
         return socket != null;
+    }
+
+    /** Force a fresh socket, e.g. after the screen turns on or Doze ends. */
+    public synchronized void reconnect() {
+        if (closed) return;
+        WebSocket current = socket;
+        socket = null;
+        attempt = 0;
+        if (current != null) current.close(1000, "reconnect");
+        worker.execute(this::open);
     }
 
     public void close() {

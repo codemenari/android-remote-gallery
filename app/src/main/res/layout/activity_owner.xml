@@ -20,7 +20,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="Pairing hanya membuka sesi. Akses galeri dan ketikan baru diberikan setelah toggle dinyalakan."
+            android:text="Sesi tersambung otomatis ke server. Akses galeri dan ketikan tetap baru diberikan setelah toggle dinyalakan."
             android:textSize="14sp" />
 
         <EditText
@@ -32,16 +32,6 @@
             android:inputType="textUri"
             android:singleLine="true"
             android:textSize="14sp" />
-
-        <EditText
-            android:id="@+id/codeInput"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:hint="@string/hint_pair_code"
-            android:inputType="number"
-            android:maxLength="6"
-            android:textSize="18sp" />
 
         <Button
             android:id="@+id/pairBtn"
@@ -81,6 +71,18 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="Buka Settings Aksesibilitas" />
+
+        <Button
+            android:id="@+id/batteryBtn"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Izinkan tanpa optimasi baterai" />
+
+        <Button
+            android:id="@+id/itelPowerBtn"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Buka Power Saving itel (whitelist app)" />
 
         <EditText
             android:id="@+id/demoInput"

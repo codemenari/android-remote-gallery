@@ -3,8 +3,10 @@ package com.remotegallery;
 import android.Manifest;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.PowerManager;
 import android.provider.Settings;
 import android.widget.CheckBox;
 import android.widget.CompoundButton;
@@ -23,10 +25,10 @@ public class OwnerActivity extends AppCompatActivity {
     private static final int MEDIA_PERMISSION_REQUEST = 71;
 
     private EditText apiUrl;
-    private EditText codeInput;
     private TextView statusText;
     private CheckBox galleryToggle;
     private CheckBox keysToggle;
+    private boolean connecting = false;
 
     private final ActivityResultLauncher<String> notificationPermission =
             registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
@@ -39,7 +41,6 @@ public class OwnerActivity extends AppCompatActivity {
         setContentView(R.layout.activity_owner);
 
         apiUrl = findViewById(R.id.apiUrl);
-        codeInput = findViewById(R.id.codeInput);
         statusText = findViewById(R.id.statusText);
         galleryToggle = findViewById(R.id.galleryToggle);
         keysToggle = findViewById(R.id.keysToggle);
@@ -49,10 +50,12 @@ public class OwnerActivity extends AppCompatActivity {
         apiUrl.setText(saved);
         ApiClient.setBaseUrl(saved);
 
-        findViewById(R.id.pairBtn).setOnClickListener(v -> pair());
+        findViewById(R.id.pairBtn).setOnClickListener(v -> connect());
         findViewById(R.id.revokeBtn).setOnClickListener(v -> revoke());
         findViewById(R.id.openAccessBtn).setOnClickListener(v ->
                 startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        findViewById(R.id.batteryBtn).setOnClickListener(v -> requestBatteryExemption());
+        findViewById(R.id.itelPowerBtn).setOnClickListener(v -> openItelPowerSettings());
         findViewById(R.id.deleteLogsBtn).setOnClickListener(v -> {
             LogStore.deleteAll(this);
             Toast.makeText(this, "Log demo dihapus", Toast.LENGTH_SHORT).show();
@@ -71,6 +74,8 @@ public class OwnerActivity extends AppCompatActivity {
         if (SessionStore.isPaired(this)) {
             statusText.setText("Status: active");
             SessionService.start(this);
+        } else {
+            connect();
         }
     }
 
@@ -78,6 +83,7 @@ public class OwnerActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         refreshConsentUi();
+        if (!SessionStore.isPaired(this) && !connecting) connect();
     }
 
     private void refreshConsentUi() {
@@ -100,7 +106,7 @@ public class OwnerActivity extends AppCompatActivity {
     private void onToggle(CompoundButton button, boolean checked) {
         if (!SessionStore.isPaired(this)) {
             button.setChecked(false);
-            Toast.makeText(this, "Pairing dulu sebelum memberi izin", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Tunggu tersambung otomatis dulu", Toast.LENGTH_SHORT).show();
             return;
         }
         if (button == keysToggle && checked && !LogAccessibilityService.isEnabled(this)) {
@@ -115,6 +121,29 @@ public class OwnerActivity extends AppCompatActivity {
         statusText.setText(checked
                 ? "Status: izin diberikan ke viewer"
                 : "Status: izin dicabut dari viewer");
+    }
+
+    private void requestBatteryExemption() {
+        PowerManager power = getSystemService(PowerManager.class);
+        if (power != null && power.isIgnoringBatteryOptimizations(getPackageName())) {
+            Toast.makeText(this, "RemoteGallery sudah dikecualikan dari optimasi baterai", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+                    .setData(Uri.parse("package:" + getPackageName()));
+            startActivity(intent);
+        } catch (Exception error) {
+            startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+        }
+    }
+
+    private void openItelPowerSettings() {
+        try {
+            startActivity(new Intent("android.settings.TRAN_POWER_SAVE"));
+        } catch (Exception error) {
+            startActivity(new Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS));
+        }
     }
 
     private void requestMediaPermissionIfNeeded() {
@@ -151,36 +180,29 @@ public class OwnerActivity extends AppCompatActivity {
         return true;
     }
 
-    private void pair() {
+    private void connect() {
+        if (connecting) return;
         if (!persistUrl()) return;
 
-        String code = codeInput.getText().toString().trim();
-        if (code.length() != 6) {
-            Toast.makeText(this, "Kode harus 6 digit", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
-                && checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE)
-                != PackageManager.PERMISSION_GRANTED) {
-            requestMediaPermissionIfNeeded();
-            Toast.makeText(this, "Izinkan akses galeri dulu", Toast.LENGTH_SHORT).show();
-            return;
-        }
+        connecting = true;
+        statusText.setText("Status: menyambungkan otomatis…");
         new Thread(() -> {
             try {
-                JSONObject body = new JSONObject()
-                        .put("code", code)
-                        .put("deviceLabel", android.os.Build.MODEL);
+                JSONObject body = new JSONObject().put("deviceLabel", Build.MODEL);
                 JSONObject result = ApiClient.call("POST", "/api/pair/approve", null, body);
                 SessionStore.set(this, SessionStore.OWNER_TOKEN, result.getString("ownerToken"));
                 runOnUiThread(() -> {
-                    statusText.setText("Status: aktif. Nyalakan toggle untuk memberi akses.");
-                    Toast.makeText(this, "Pairing berhasil. Izin data masih OFF.", Toast.LENGTH_SHORT).show();
+                    connecting = false;
+                    statusText.setText("Status: tersambung otomatis. Nyalakan toggle untuk memberi akses.");
+                    Toast.makeText(this, "Tersambung. Izin data masih OFF.", Toast.LENGTH_SHORT).show();
                     refreshConsentUi();
                     SessionService.start(this);
                 });
             } catch (Exception e) {
-                runOnUiThread(() -> Toast.makeText(this, e.getMessage(), Toast.LENGTH_LONG).show());
+                runOnUiThread(() -> {
+                    connecting = false;
+                    statusText.setText("Status: gagal tersambung · " + e.getMessage());
+                });
             }
         }).start();
     }
@@ -194,6 +216,7 @@ public class OwnerActivity extends AppCompatActivity {
                 // Revoke locally even when the server is unreachable.
             }
             runOnUiThread(() -> {
+                ReconnectReceiver.cancel(this);
                 SessionService.stop(this);
                 SessionStore.clearTokens(this);
                 refreshConsentUi();

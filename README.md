@@ -13,10 +13,19 @@ dashboard web (viewer) ──wss://──> Railway ──wss://──> HP Androi
 
 - HP Android berisi galeri yang dilihat. Aplikasinya hanya punya satu peran: **Pemilik/sumber**.
 - Viewer adalah **dashboard web** di `https://<service>.up.railway.app/`, bukan aplikasi Android kedua.
-- HP sumber harus online dan aplikasinya terbuka (notifikasi "Sesi aktif" menandakan koneksi hidup).
-- Pairing hanya membuka sesi. Setelah itu, toggle **Galeri** dan **Ketikan** berstatus **OFF**; viewer baru mendapat akses setelah toggle yang bersangkutan dinyalakan pemilik.
+- HP sumber harus online. Setelah tersambung, koneksi dipegang oleh **foreground service** (notifikasi "RemoteGallery session") — menutup layar aplikasi atau menggesernya dari Recents tidak mematikan layanan.
+- **Tidak ada kode pairing.** Dashboard web otomatis tersambung ke sesi yang dibuat aplikasi pemilik. Akses data tetap dikunci toggle **Galeri** dan **Ketikan**; keduanya **OFF** sampai dinyalakan pemilik.
 - Toggle Ketikan hanya bisa ON jika Accessibility Service diaktifkan manual di Settings. Perekaman demo hanya menangkap teks di kolom input aplikasi ini, bukan aplikasi lain.
-- Sesi otomatis kedaluwarsa setelah 30 menit dan bisa dicabut dari kedua sisi; mencabut sesi memaksa kedua toggle mati.
+- Sesi diperpanjang otomatis oleh aplikasi pemilik tiap 5 menit (maksimal 12 jam), dan token owner diperbarui otomatis bila kedaluwarsa.
+- Mencabut sesi memaksa kedua toggle mati.
+
+## Layanan latar & restart
+
+- **Tutup aplikasi (Back/Home) atau geser dari Recents** → Activity tertutup, tetapi `SessionService` tetap berjalan; `onTaskRemoved` langsung menyambungkan ulang relay. Dashboard tetap melihat pemilik online.
+- **Setelah HP di-reboot** → `BootReceiver` menjalankan service otomatis begitu `BOOT_COMPLETED` diterima (setelah layar pertama kali dibuka).
+- **Setelah aplikasi di-update** → `MY_PACKAGE_REPLACED` juga memicu service kembali.
+- **Force Stop dari Settings** → Android memblokir semua broadcast sampai aplikasi dibuka sekali oleh pengguna. Ini kebijakan sistem dan tidak bisa dihindari aplikasi mana pun; setelah dibuka lagi, service hidup kembali sendiri.
+- **Layar mati di HP OEM tertentu (itel/Transsion: Hiber)** → sistem membekukan proses dan melepas wake lock. Aplikasi sudah menyediakan alarm reconnect tiap 30 detik, tapi tetap disarankan menambahkan RemoteGallery ke daftar whitelist **Power Saving/Hiber** lewat tombol di aplikasi.
 
 ## Struktur
 
@@ -26,8 +35,8 @@ dashboard web (viewer) ──wss://──> Railway ──wss://──> HP Androi
 
 ## Cara kerja
 
-1. Buka dashboard web → tekan **Minta akses** → muncul kode 6 digit.
-2. Berikan kode itu ke pemilik HP. Di aplikasi Android: masukkan kode → **Pair & izinkan**. Kedua toggle masih OFF.
+1. Buka dashboard web. Tidak ada kode pairing: dashboard otomatis menunggu lalu tersambung ke sesi HP pemilik.
+2. Di aplikasi Android, sesi dibuat otomatis saat aplikasi dibuka. Kedua toggle masih OFF.
 3. Pemilik menyalakan toggle **Galeri** → dashboard menampilkan daftar gambar beserta thumbnail.
 4. Tekan **Download** pada gambar → file dikirim dari HP dan disimpan oleh browser.
 5. Untuk belajar Accessibility: aktifkan layanan di Settings, nyalakan toggle **Ketikan**, ketik di kolom demo, lalu buka tab **Log ketikan** di dashboard. File log per tanggal dikirim hanya saat dibuka.
@@ -51,7 +60,7 @@ Detail endpoint ada di [`server/README.md`](server/README.md).
 2. Jalankan `./gradlew assembleDebug` atau tombol Run. SDK: `D:\0-SDK\Android`, JDK 21 dari Android Studio (diatur di `gradle.properties`).
 3. Aplikasi langsung membuka halaman Pemilik (tanpa menu/tombol tambahan). Isi **URL API Railway** dengan domain service jika berbeda dari bawaan.
 4. Berikan izin **Foto dan video** saat diminta.
-5. Masukkan kode 6 digit dari dashboard web dan tekan **Pair & izinkan**. URL disimpan otomatis saat menekan tombol ini.
+5. Aplikasi membuat sesi otomatis saat dibuka (tombol **Sambungkan otomatis** tersedia jika perlu ulang). URL disimpan otomatis.
 
 ## Build
 
@@ -61,5 +70,7 @@ Debug APK: `app/build/outputs/apk/debug/app-debug.apk`
 
 - Aplikasi hanya menerima URL `https://`. Untuk uji lokal lewat HTTP, ubah sementara `android:usesCleartextTraffic="true"` di `AndroidManifest.xml`.
 - Hubungan `wss://…/ws` diturunkan otomatis dari URL API yang disimpan.
-- Sesi kedaluwarsa setelah 30 menit; kode pairing berlaku 5 menit.
+- Sesi diperpanjang tiap 5 menit lewat `POST /api/session/refresh` (maks 12 jam); jika token owner kedaluwarsa, aplikasi menghubungkan ulang otomatis tanpa kode.
+- Service hanya hidup selama sesi masih valid; mencabut/menghapus sesi menghentikan service dan alarm reconnect-nya.
+- Tanpa pairing, siapa pun yang tahu URL dashboard bisa membuka sesi — data tetap terkunci toggle Galeri/Ketikan di HP.
 - Nilai bawaan `JWT_SECRET` ditolak saat `NODE_ENV=production`.

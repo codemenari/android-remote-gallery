@@ -36,9 +36,10 @@ Cek: `curl http://localhost:3000/health`
 | Method | Path | Role | Fungsi |
 |---|---|---|---|
 | GET | `/health` | — | Health check |
-| POST | `/api/pair` | — | Viewer minta sesi; dapat kode 6 digit + viewerToken |
-| POST | `/api/pair/approve` | — | Owner memasukkan kode; dapat ownerToken |
+| POST | `/api/pair` | — | Viewer mengambil sesi aktif; tanpa kode, langsung dapat `viewerToken` (409 jika HP pemilik belum membuat sesi) |
+| POST | `/api/pair/approve` | — | Dipanggil otomatis oleh aplikasi owner; tanpa kode, membuat/memakai ulang sesi aktif dan mengembalikan `ownerToken` |
 | GET | `/api/session` | viewer/owner | Status sesi + `ownerOnline` |
+| POST | `/api/session/refresh` | owner | Perpanjang sesi 30 menit + `ownerToken` baru (maks. 12 jam) |
 | DELETE | `/api/session` | viewer/owner | Cabut sesi |
 | GET | `/api/admin/sessions` | `DASHBOARD_TOKEN` | Ringkasan sesi |
 
@@ -74,11 +75,11 @@ Jika owner offline, viewer mendapat `{ "type": "error", "id": "...", "error": "P
 
 Buka URL publik service di browser (`https://<service>.up.railway.app/`). Dashboard ini adalah **viewer**; aplikasi Android hanya berperan sebagai perangkat sumber/pemilik.
 
-- **Viewer**: *Minta akses* → kode 6 digit → pemilik menyetujui di HP → nyalakan toggle **Galeri** → daftar gambar dimuat lewat WebSocket. Tombol **Download** mengambil file dari HP pemilik dan menyimpannya di browser.
+- **Viewer**: dashboard otomatis tersambung ke sesi HP pemilik (tidak ada kode pairing). Nyalakan toggle **Galeri** di HP → daftar gambar dimuat lewat WebSocket. Tombol **Download** mengambil file dari HP pemilik dan menyimpannya di browser.
 - **Log ketikan**: tab tambahan. Hanya aktif jika pemilik menyalakan toggle **Ketikan** dan mengaktifkan Accessibility Service manual. Log demo berisi teks yang diketik di kolom demo aplikasi RemoteGallery, disimpan per tanggal di HP pemilik, dan dikirim ke browser hanya saat tombol **Buka** ditekan. Tidak ada ketikan aplikasi lain yang direkam.
-- **Admin**: masukkan `DASHBOARD_TOKEN` untuk melihat status sesi, perangkat, dan apakah pemilik sedang online. Kode pairing sengaja tidak ditampilkan.
+- **Admin**: masukkan `DASHBOARD_TOKEN` untuk melihat status sesi, perangkat, dan apakah pemilik sedang online.
 
-Setelah pairing, kedua toggle **default OFF**. Toggle disabled sebelum ada sesi aktif dan dipaksa mati saat sesi dicabut.
+Karena pairing dihapus, **siapa pun yang tahu URL dashboard bisa membuka sesi**. Data tetap terkunci oleh toggle **Galeri/Ketikan** yang hanya bisa dinyalakan dari HP pemilik. Kedua toggle **default OFF** setelah sesi baru dan dipaksa mati saat sesi dicabut.
 
 ## Catatan biaya
 

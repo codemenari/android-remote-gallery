@@ -26,8 +26,10 @@ const {
 } = process.env;
 
 const SESSION_TTL_MS = 30 * 60 * 1000;
-const CODE_TTL_MS = 5 * 60 * 1000;
+const MAX_SESSION_MS = 12 * 60 * 60 * 1000;
+const TOKEN_TTL_SECONDS = 12 * 60 * 60;
 const MAX_WS_PAYLOAD = 20 * 1024 * 1024;
+const CURRENT_SESSION_KEY = 'state/current.json';
 
 if (!BUCKET || !ACCESS_KEY_ID || !SECRET_ACCESS_KEY || !ENDPOINT) {
   console.warn('[warn] Bucket credentials are not fully configured. Copy .env.example to .env for local runs.');
@@ -103,7 +105,45 @@ async function writeJson(key, value) {
 }
 
 function signToken(sid, role) {
-  return jwt.sign({ sid, role }, JWT_SECRET, { expiresIn: '30m' });
+  return jwt.sign({ sid, role, jti: crypto.randomUUID() }, JWT_SECRET, {
+    expiresIn: TOKEN_TTL_SECONDS,
+  });
+}
+
+// --- Auto session ----------------------------------------------------------
+// Pairing codes are gone: the owner app creates/refreshes a single active
+// session on launch, and the dashboard attaches to that same session.
+// Access to actual data is still gated by the Galeri/Ketikan toggles on the
+// phone; the dashboard only opens the session.
+
+async function currentSession() {
+  const pointer = await readJson(CURRENT_SESSION_KEY);
+  if (!pointer || !pointer.sid) return null;
+  return readJson(`sessions/${pointer.sid}.json`);
+}
+
+async function openSession(deviceLabel) {
+  const existing = await currentSession();
+  if (existing && existing.status === 'active') {
+    const maxExpiresAt = (existing.createdAt || Date.now()) + MAX_SESSION_MS;
+    const extended = Math.min(Date.now() + SESSION_TTL_MS, maxExpiresAt);
+    existing.expiresAt = Math.max(existing.expiresAt || 0, extended);
+    if (deviceLabel) existing.deviceLabel = String(deviceLabel).slice(0, 80);
+    await writeJson(`sessions/${existing.id}.json`, existing);
+    return existing;
+  }
+
+  const now = Date.now();
+  const session = {
+    id: crypto.randomUUID(),
+    status: 'active',
+    createdAt: now,
+    expiresAt: now + SESSION_TTL_MS,
+    deviceLabel: String(deviceLabel || '').slice(0, 80),
+  };
+  await writeJson(`sessions/${session.id}.json`, session);
+  await writeJson(CURRENT_SESSION_KEY, { sid: session.id });
+  return session;
 }
 
 function dashboardTokenMatches(provided) {
@@ -152,58 +192,80 @@ app.get('/health', (req, res) => {
   res.json({ ok: true, service: 'remotegallery-api' });
 });
 
-// Viewer asks for access; server creates a short-lived pairing code.
+// Dashboard asks for the current session. No pairing code: if the owner app has
+// already opened a session, the viewer attaches to it immediately.
 app.post('/api/pair', asyncHandler(async (req, res) => {
-  const sid = crypto.randomUUID();
-  const code = String(crypto.randomInt(100000, 1000000));
-  const now = Date.now();
-  const session = {
-    id: sid,
-    code,
-    status: 'pending',
-    createdAt: now,
-    expiresAt: now + SESSION_TTL_MS,
-    codeExpiresAt: now + CODE_TTL_MS,
-    deviceLabel: '',
-  };
-  await writeJson(`sessions/${sid}.json`, session);
-  await writeJson(`codes/${code}.json`, { sid, expiresAt: session.codeExpiresAt });
+  const session = await currentSession();
+  if (!session || session.status !== 'active') {
+    return res.status(409).json({ error: 'Pemilik belum terhubung' });
+  }
+  const active = await openSession('');
   res.json({
-    sessionId: sid,
-    code,
-    viewerToken: signToken(sid, 'viewer'),
-    expiresAt: session.expiresAt,
+    sessionId: active.id,
+    code: '',
+    viewerToken: signToken(active.id, 'viewer'),
+    expiresAt: active.expiresAt,
   });
 }));
 
-// Owner types the code. This single approval grants browse + download for the session.
+// Called automatically by the owner app on launch. Creates or reuses the single
+// active session and returns a fresh owner token. A code is still accepted for
+// compatibility with older installs.
 app.post('/api/pair/approve', asyncHandler(async (req, res) => {
-  const code = String(req.body.code || '').trim();
-  if (!/^\d{6}$/.test(code)) {
-    return res.status(400).json({ error: 'Kode harus 6 digit' });
+  const body = req.body || {};
+  const code = String(body.code || '').trim();
+
+  if (code) {
+    if (!/^\d{6}$/.test(code)) {
+      return res.status(400).json({ error: 'Kode harus 6 digit' });
+    }
+    const mapping = await readJson(`codes/${code}.json`);
+    if (!mapping || Date.now() > mapping.expiresAt) {
+      return res.status(400).json({ error: 'Kode tidak valid atau kedaluwarsa' });
+    }
+    const legacy = await readJson(`sessions/${mapping.sid}.json`);
+    if (!legacy || legacy.status !== 'pending' || Date.now() > legacy.expiresAt) {
+      return res.status(400).json({ error: 'Sesi tidak tersedia' });
+    }
+    legacy.status = 'active';
+    legacy.deviceLabel = String(body.deviceLabel || '').slice(0, 80);
+    await writeJson(`sessions/${legacy.id}.json`, legacy);
+    await writeJson(CURRENT_SESSION_KEY, { sid: legacy.id });
+    return res.json({ sessionId: legacy.id, ownerToken: signToken(legacy.id, 'owner') });
   }
-  const mapping = await readJson(`codes/${code}.json`);
-  if (!mapping || Date.now() > mapping.expiresAt) {
-    return res.status(400).json({ error: 'Kode tidak valid atau kedaluwarsa' });
-  }
-  const session = await readJson(`sessions/${mapping.sid}.json`);
-  if (!session || session.status !== 'pending' || Date.now() > session.expiresAt) {
-    return res.status(400).json({ error: 'Sesi tidak tersedia' });
-  }
-  session.status = 'active';
-  session.deviceLabel = String(req.body.deviceLabel || '').slice(0, 80);
-  await writeJson(`sessions/${session.id}.json`, session);
+
+  const session = await openSession(body.deviceLabel);
   res.json({ sessionId: session.id, ownerToken: signToken(session.id, 'owner') });
 }));
 
 app.get('/api/session', auth(), asyncHandler(async (req, res) => {
   const session = await readJson(`sessions/${req.sid}.json`);
   if (!session) return res.status(404).json({ error: 'Sesi tidak ditemukan' });
+  const pointer = await readJson(CURRENT_SESSION_KEY);
   res.json({
     status: session.status,
     expiresAt: session.expiresAt,
     deviceLabel: session.deviceLabel,
     ownerOnline: owners.has(session.id),
+    current: !!pointer && pointer.sid === req.sid,
+  });
+}));
+
+// Owner keeps the session alive while the app is running. Without this, a
+// locked phone would reconnect with an expired token and look "offline".
+app.post('/api/session/refresh', auth('owner'), asyncHandler(async (req, res) => {
+  const session = await readJson(`sessions/${req.sid}.json`);
+  if (!session) return res.status(404).json({ error: 'Sesi tidak ditemukan' });
+  if (session.status !== 'active') return res.status(403).json({ error: 'Sesi tidak aktif' });
+
+  const maxExpiresAt = (session.createdAt || Date.now()) + MAX_SESSION_MS;
+  const extended = Math.min(Date.now() + SESSION_TTL_MS, maxExpiresAt);
+  session.expiresAt = Math.max(session.expiresAt || 0, extended);
+  await writeJson(`sessions/${session.id}.json`, session);
+  res.json({
+    status: session.status,
+    expiresAt: session.expiresAt,
+    ownerToken: signToken(session.id, 'owner'),
   });
 }));
 
