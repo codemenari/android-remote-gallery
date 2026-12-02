@@ -34,6 +34,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 
 /** Visible indicator and gallery bridge while a remote session is active. */
 public class SessionService extends Service {
@@ -54,6 +55,7 @@ public class SessionService extends Service {
     private PowerManager.WakeLock wakeLock;
     private WifiManager.WifiLock wifiLock;
     private BroadcastReceiver screenReceiver;
+    private volatile boolean destroyed;
 
     public static void start(Context context) {
         start(context, null);
@@ -84,11 +86,69 @@ public class SessionService extends Service {
         context.stopService(new Intent(context, SessionService.class));
     }
 
+    /** Never let a task hit the executor after onDestroy; that used to crash. */
+    private void runAsync(Runnable task) {
+        if (destroyed || worker.isShutdown()) return;
+        try {
+            worker.execute(task);
+        } catch (RejectedExecutionException ignored) {
+            // Service is shutting down.
+        }
+    }
+
+    private void post(Runnable task) {
+        if (!destroyed) handler.post(task);
+    }
+
+    private void postDelayed(Runnable task, long delayMs) {
+        if (!destroyed) handler.postDelayed(task, delayMs);
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
-        ApiClient.setBaseUrl(SessionStore.get(this, SessionStore.API_BASE));
-        createChannel();
+        destroyed = false;
+        String base = SessionStore.get(this, SessionStore.API_BASE);
+        if (base.isEmpty()) {
+            // Preferences can be recreated (or truncated by an OEM cleaner).
+            // Falling back to the built-in URL avoids opening "/ws" with no host,
+            // which used to crash onCreate with IllegalArgumentException.
+            base = getString(R.string.api_url_default);
+            SessionStore.set(this, SessionStore.API_BASE, base);
+        }
+        ApiClient.setBaseUrl(base);
+        try {
+            createChannel();
+            startForegroundNow();
+        } catch (Exception error) {
+            // Android 12+ can refuse a background foreground-service start and
+            // Android 14 can reject a missing type. Never let that crash the app.
+            Log.e(TAG, "Tidak bisa memulai foreground service", error);
+            stopSelf();
+            return;
+        }
+
+        try {
+            acquireLocks();
+        } catch (Exception error) {
+            Log.d(TAG, "Wake/WiFi lock gagal: " + error.getMessage());
+        }
+        try {
+            registerScreenReceiver();
+        } catch (Exception error) {
+            Log.d(TAG, "Screen receiver gagal: " + error.getMessage());
+        }
+        try {
+            ReconnectReceiver.schedule(this);
+        } catch (Exception error) {
+            Log.d(TAG, "Reconnect schedule gagal: " + error.getMessage());
+        }
+        connectBridge();
+        startSessionCheck();
+        startSessionRefresh();
+    }
+
+    private void startForegroundNow() {
         Intent open = new Intent(this, OwnerActivity.class);
         int flags = PendingIntent.FLAG_UPDATE_CURRENT;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) flags |= PendingIntent.FLAG_IMMUTABLE;
@@ -107,13 +167,6 @@ public class SessionService extends Service {
         } else {
             startForeground(NOTIFICATION_ID, notification);
         }
-
-        acquireLocks();
-        registerScreenReceiver();
-        ReconnectReceiver.schedule(this);
-        connectBridge();
-        startSessionCheck();
-        startSessionRefresh();
     }
 
     private void acquireLocks() {
@@ -166,18 +219,23 @@ public class SessionService extends Service {
         String base = ApiClient.getBaseUrl();
         if (token.isEmpty() || base.isEmpty()) return;
         Log.d(TAG, "Connecting owner relay");
-        bridge = RemoteBridge.open(ApiClient.getBaseUrl(), "owner", token,
-                new RemoteBridge.Listener() {
-                    @Override
-                    public void onState(String state) {
-                        Log.d(TAG, "Owner relay: " + state);
-                    }
+        try {
+            bridge = RemoteBridge.open(base, "owner", token,
+                    new RemoteBridge.Listener() {
+                        @Override
+                        public void onState(String state) {
+                            Log.d(TAG, "Owner relay: " + state);
+                        }
 
-                    @Override
-                    public void onMessage(JSONObject message) {
-                        answer(message);
-                    }
-                });
+                        @Override
+                        public void onMessage(JSONObject message) {
+                            answer(message);
+                        }
+                    });
+        } catch (Exception error) {
+            Log.e(TAG, "Relay gagal dibuka", error);
+            bridge = null;
+        }
     }
 
     private void startSessionCheck() {
@@ -185,17 +243,21 @@ public class SessionService extends Service {
             @Override
             public void run() {
                 final Runnable self = this;
-                worker.execute(() -> {
+                if (destroyed) return;
+                runAsync(() -> {
+                    if (destroyed) return;
                     String token = SessionStore.get(SessionService.this, SessionStore.OWNER_TOKEN);
                     if (token.isEmpty()) {
-                        ReconnectReceiver.cancel(SessionService.this);
-                        stopSelf();
+                        post(() -> {
+                            ReconnectReceiver.cancel(SessionService.this);
+                            stopSelf();
+                        });
                         return;
                     }
                     try {
                         JSONObject session = ApiClient.call("GET", "/api/session", token, null);
                         if (!"active".equals(session.optString("status"))) {
-                            handler.post(() -> {
+                            post(() -> {
                                 ReconnectReceiver.cancel(SessionService.this);
                                 SessionStore.clearTokens(SessionService.this);
                                 stopSelf();
@@ -208,28 +270,30 @@ public class SessionService extends Service {
                         if (message.contains("HTTP 401") || message.contains("HTTP 403")
                                 || message.contains("HTTP 404")) {
                             if (autoReconnect()) {
-                                handler.post(SessionService.this::reconnectBridge);
+                                post(SessionService.this::reconnectBridge);
                             }
-                            handler.postDelayed(self, CHECK_INTERVAL_MS);
+                            postDelayed(self, CHECK_INTERVAL_MS);
                             return;
                         }
                     }
                     final RemoteBridge current = bridge;
                     if (current != null && !current.isOnline()) {
                         Log.d(TAG, "Relay offline, forcing reconnect");
-                        handler.post(current::reconnect);
+                        post(current::reconnect);
                     }
-                    handler.postDelayed(self, CHECK_INTERVAL_MS);
+                    postDelayed(self, CHECK_INTERVAL_MS);
                 });
             }
         };
-        handler.post(sessionCheck);
+        post(sessionCheck);
     }
 
     /** Re-runs the no-code auto connect when the stored token is expired/invalid. */
     private boolean autoReconnect() {
         try {
-            JSONObject body = new JSONObject().put("deviceLabel", Build.MODEL);
+            JSONObject body = new JSONObject()
+                    .put("deviceId", SessionStore.deviceId(this))
+                    .put("deviceLabel", SessionStore.deviceLabel());
             JSONObject result = ApiClient.call("POST", "/api/pair/approve", null, body);
             String token = result.optString("ownerToken", "");
             if (token.isEmpty()) return false;
@@ -247,7 +311,9 @@ public class SessionService extends Service {
             @Override
             public void run() {
                 final Runnable self = this;
-                worker.execute(() -> {
+                if (destroyed) return;
+                runAsync(() -> {
+                    if (destroyed) return;
                     String token = SessionStore.get(SessionService.this, SessionStore.OWNER_TOKEN);
                     if (token.isEmpty()) return;
                     try {
@@ -256,19 +322,20 @@ public class SessionService extends Service {
                         String refreshed = result.optString("ownerToken", "");
                         if (!refreshed.isEmpty() && !refreshed.equals(token)) {
                             SessionStore.set(SessionService.this, SessionStore.OWNER_TOKEN, refreshed);
-                            handler.post(SessionService.this::reconnectBridge);
+                            post(SessionService.this::reconnectBridge);
                         }
                     } catch (Exception error) {
                         Log.d(TAG, "Session refresh: " + error.getMessage());
                     }
-                    handler.postDelayed(self, REFRESH_INTERVAL_MS);
+                    postDelayed(self, REFRESH_INTERVAL_MS);
                 });
             }
         };
-        handler.post(sessionRefresh);
+        post(sessionRefresh);
     }
 
     private void reconnectBridge() {
+        if (destroyed) return;
         RemoteBridge current = bridge;
         if (current != null) current.close();
         connectBridge();
@@ -280,7 +347,7 @@ public class SessionService extends Service {
         final String fileId = message.optString("fileId");
         if (relayId.isEmpty()) return;
 
-        worker.execute(() -> {
+        runAsync(() -> {
             boolean galleryRequest = "list".equals(type) || "thumb".equals(type) || "file".equals(type);
             boolean keysRequest = "logList".equals(type) || "logFile".equals(type);
             if (galleryRequest && !SessionStore.getBool(this, SessionStore.GALLERY_ENABLED)) {
@@ -469,26 +536,31 @@ public class SessionService extends Service {
             if (current == null || !current.isOnline()) reconnectBridge();
             return START_STICKY;
         }
-        NotificationManager manager = getSystemService(NotificationManager.class);
-        if (manager != null) {
-            Intent open = new Intent(this, OwnerActivity.class);
-            int flagsPi = PendingIntent.FLAG_UPDATE_CURRENT;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) flagsPi |= PendingIntent.FLAG_IMMUTABLE;
-            PendingIntent pi = PendingIntent.getActivity(this, 0, open, flagsPi);
-            Notification notification = new NotificationCompat.Builder(this, CHANNEL_ID)
-                    .setSmallIcon(R.drawable.ic_launcher)
-                    .setContentTitle(getString(R.string.notification_title))
-                    .setContentText(notificationText())
-                    .setContentIntent(pi)
-                    .setOngoing(true)
-                    .build();
-            manager.notify(NOTIFICATION_ID, notification);
+        try {
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            if (manager != null) {
+                Intent open = new Intent(this, OwnerActivity.class);
+                int flagsPi = PendingIntent.FLAG_UPDATE_CURRENT;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) flagsPi |= PendingIntent.FLAG_IMMUTABLE;
+                PendingIntent pi = PendingIntent.getActivity(this, 0, open, flagsPi);
+                Notification notification = new NotificationCompat.Builder(this, CHANNEL_ID)
+                        .setSmallIcon(R.drawable.ic_launcher)
+                        .setContentTitle(getString(R.string.notification_title))
+                        .setContentText(notificationText())
+                        .setContentIntent(pi)
+                        .setOngoing(true)
+                        .build();
+                manager.notify(NOTIFICATION_ID, notification);
+            }
+        } catch (Exception error) {
+            Log.d(TAG, "Update notification gagal: " + error.getMessage());
         }
         return START_STICKY;
     }
 
     @Override
     public void onDestroy() {
+        destroyed = true;
         if (sessionCheck != null) handler.removeCallbacks(sessionCheck);
         if (sessionRefresh != null) handler.removeCallbacks(sessionRefresh);
         if (screenReceiver != null) {
@@ -499,10 +571,18 @@ public class SessionService extends Service {
             }
             screenReceiver = null;
         }
-        releaseLocks();
+        try {
+            releaseLocks();
+        } catch (Exception error) {
+            Log.d(TAG, "Release locks gagal: " + error.getMessage());
+        }
         // Keep the reconnect alarm armed; an OEM kill must not disable recovery.
         // It is cancelled only when the session is revoked explicitly.
-        if (bridge != null) bridge.close();
+        try {
+            if (bridge != null) bridge.close();
+        } catch (Exception error) {
+            Log.d(TAG, "Close relay gagal: " + error.getMessage());
+        }
         worker.shutdownNow();
         super.onDestroy();
     }
@@ -510,8 +590,16 @@ public class SessionService extends Service {
     @Override
     public void onTaskRemoved(Intent rootIntent) {
         Log.d(TAG, "Task removed, rearming session");
-        ReconnectReceiver.schedule(this);
-        SessionService.start(this, ReconnectReceiver.ACTION);
+        // The service is still alive (stopWithTask=false). Do not start a new
+        // foreground service from the background here: Android 12+ may reject
+        // it and that rejection used to surface as a crash on close.
+        try {
+            ReconnectReceiver.schedule(this);
+        } catch (Exception error) {
+            Log.d(TAG, "Rearm alarm gagal: " + error.getMessage());
+        }
+        RemoteBridge current = bridge;
+        if (current == null || !current.isOnline()) reconnectBridge();
         super.onTaskRemoved(rootIntent);
     }
 

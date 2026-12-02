@@ -30,6 +30,9 @@ const MAX_SESSION_MS = 12 * 60 * 60 * 1000;
 const TOKEN_TTL_SECONDS = 12 * 60 * 60;
 const MAX_WS_PAYLOAD = 20 * 1024 * 1024;
 const CURRENT_SESSION_KEY = 'state/current.json';
+const DEVICE_INDEX_KEY = 'state/devices.json';
+const LEGACY_DEVICE_ID = 'legacy-device';
+const MAX_DEVICES = 200;
 
 if (!BUCKET || !ACCESS_KEY_ID || !SECRET_ACCESS_KEY || !ENDPOINT) {
   console.warn('[warn] Bucket credentials are not fully configured. Copy .env.example to .env for local runs.');
@@ -110,11 +113,20 @@ function signToken(sid, role) {
   });
 }
 
-// --- Auto session ----------------------------------------------------------
-// Pairing codes are gone: the owner app creates/refreshes a single active
-// session on launch, and the dashboard attaches to that same session.
-// Access to actual data is still gated by the Galeri/Ketikan toggles on the
-// phone; the dashboard only opens the session.
+// --- Auto session + device registry ----------------------------------------
+// Pairing codes are gone: every owner app registers a persistent deviceId and
+// opens/reuses its own session. The dashboard lists registered devices and
+// attaches a viewer token to the selected device. Access to actual data is
+// still gated by the Galeri/Ketikan toggles on each phone.
+
+function cleanDeviceId(value) {
+  const id = String(value || '').trim();
+  return /^[A-Za-z0-9_-]{6,80}$/.test(id) ? id : '';
+}
+
+function cleanDeviceLabel(value) {
+  return String(value || '').replace(/[\r\n]/g, ' ').trim().slice(0, 80);
+}
 
 async function currentSession() {
   const pointer = await readJson(CURRENT_SESSION_KEY);
@@ -122,27 +134,127 @@ async function currentSession() {
   return readJson(`sessions/${pointer.sid}.json`);
 }
 
-async function openSession(deviceLabel) {
-  const existing = await currentSession();
-  if (existing && existing.status === 'active') {
-    const maxExpiresAt = (existing.createdAt || Date.now()) + MAX_SESSION_MS;
-    const extended = Math.min(Date.now() + SESSION_TTL_MS, maxExpiresAt);
-    existing.expiresAt = Math.max(existing.expiresAt || 0, extended);
-    if (deviceLabel) existing.deviceLabel = String(deviceLabel).slice(0, 80);
-    await writeJson(`sessions/${existing.id}.json`, existing);
-    return existing;
+async function deviceIndex() {
+  const index = await readJson(DEVICE_INDEX_KEY);
+  return index && Array.isArray(index.ids) ? index.ids.filter(Boolean) : [];
+}
+
+async function rememberDevice(deviceId) {
+  const ids = await deviceIndex();
+  if (ids.includes(deviceId)) return;
+  ids.push(deviceId);
+  await writeJson(DEVICE_INDEX_KEY, { ids: ids.slice(-MAX_DEVICES) });
+}
+
+async function readDevice(deviceId) {
+  if (!deviceId || deviceId === LEGACY_DEVICE_ID) return null;
+  return readJson(`devices/${deviceId}.json`);
+}
+
+/** The session currently owned by one device, or the legacy single session. */
+async function sessionForDevice(deviceId) {
+  if (deviceId === LEGACY_DEVICE_ID) return currentSession();
+  const device = await readDevice(deviceId);
+  if (!device || !device.sessionId) return null;
+  return readJson(`sessions/${device.sessionId}.json`);
+}
+
+/**
+ * Creates or reuses the session that belongs to a device. Reusing per device is
+ * what lets several phones stay connected at the same time.
+ */
+async function openSessionForDevice(rawDeviceId, rawLabel) {
+  const deviceId = cleanDeviceId(rawDeviceId) || LEGACY_DEVICE_ID;
+  const label = cleanDeviceLabel(rawLabel);
+  const now = Date.now();
+
+  const existingDevice = deviceId === LEGACY_DEVICE_ID ? null : await readDevice(deviceId);
+  let session = deviceId === LEGACY_DEVICE_ID
+    ? await currentSession()
+    : (existingDevice && existingDevice.sessionId
+      ? await readJson(`sessions/${existingDevice.sessionId}.json`)
+      : null);
+
+  if (session && session.status === 'active') {
+    const maxExpiresAt = (session.createdAt || now) + MAX_SESSION_MS;
+    const extended = Math.min(now + SESSION_TTL_MS, maxExpiresAt);
+    session.expiresAt = Math.max(session.expiresAt || 0, extended);
+    session.deviceId = deviceId;
+    if (label) session.deviceLabel = label;
+    await writeJson(`sessions/${session.id}.json`, session);
+  } else {
+    session = {
+      id: crypto.randomUUID(),
+      status: 'active',
+      createdAt: now,
+      expiresAt: now + SESSION_TTL_MS,
+      deviceId,
+      deviceLabel: label,
+    };
+    await writeJson(`sessions/${session.id}.json`, session);
   }
 
-  const now = Date.now();
-  const session = {
-    id: crypto.randomUUID(),
-    status: 'active',
-    createdAt: now,
-    expiresAt: now + SESSION_TTL_MS,
-    deviceLabel: String(deviceLabel || '').slice(0, 80),
+  const device = {
+    id: deviceId,
+    label: label || (existingDevice && existingDevice.label) || '',
+    sessionId: session.id,
+    createdAt: (existingDevice && existingDevice.createdAt) || now,
+    lastSeenAt: now,
   };
+  if (deviceId !== LEGACY_DEVICE_ID) {
+    await writeJson(`devices/${deviceId}.json`, device);
+    await rememberDevice(deviceId);
+  }
+  await writeJson(CURRENT_SESSION_KEY, { sid: session.id, deviceId });
+  return { device, session };
+}
+
+function deviceSummary(device, session) {
+  const active = !!session && session.status === 'active' && Date.now() <= session.expiresAt;
+  return {
+    id: device.id,
+    label: device.label || 'Android',
+    online: active && owners.has(session.id),
+    status: active ? 'active' : (session ? session.status : 'idle'),
+    lastSeenAt: device.lastSeenAt || null,
+    expiresAt: session ? session.expiresAt : null,
+  };
+}
+
+async function listDevices() {
+  const ids = await deviceIndex();
+  const devices = await Promise.all(ids.map(async (id) => {
+    const device = await readJson(`devices/${id}.json`);
+    if (!device) return null;
+    const session = device.sessionId
+      ? await readJson(`sessions/${device.sessionId}.json`)
+      : null;
+    return deviceSummary({ ...device, id: device.id || id }, session);
+  }));
+
+  const result = devices.filter(Boolean);
+  if (result.length === 0) {
+    // Upgrade path for a server that still only has the old single session.
+    const legacy = await currentSession();
+    if (legacy && legacy.status === 'active') {
+      result.push(deviceSummary({
+        id: LEGACY_DEVICE_ID,
+        label: legacy.deviceLabel || 'Android',
+      }, legacy));
+    }
+  }
+
+  return result.sort((a, b) => {
+    if (a.online !== b.online) return a.online ? -1 : 1;
+    return (b.lastSeenAt || 0) - (a.lastSeenAt || 0);
+  });
+}
+
+async function extendSession(session) {
+  const maxExpiresAt = (session.createdAt || Date.now()) + MAX_SESSION_MS;
+  const extended = Math.min(Date.now() + SESSION_TTL_MS, maxExpiresAt);
+  session.expiresAt = Math.max(session.expiresAt || 0, extended);
   await writeJson(`sessions/${session.id}.json`, session);
-  await writeJson(CURRENT_SESSION_KEY, { sid: session.id });
   return session;
 }
 
@@ -192,25 +304,44 @@ app.get('/health', (req, res) => {
   res.json({ ok: true, service: 'remotegallery-api' });
 });
 
-// Dashboard asks for the current session. No pairing code: if the owner app has
-// already opened a session, the viewer attaches to it immediately.
+// Dashboard asks for one device's session. Without a deviceId it picks the
+// first online device, which keeps older dashboards working.
 app.post('/api/pair', asyncHandler(async (req, res) => {
-  const session = await currentSession();
-  if (!session || session.status !== 'active') {
+  const body = req.body || {};
+  let deviceId = cleanDeviceId(body.deviceId);
+
+  if (!deviceId) {
+    const devices = await listDevices();
+    const pick = devices.find((device) => device.online && device.status === 'active')
+      || devices.find((device) => device.status === 'active')
+      || devices[0];
+    deviceId = pick ? pick.id : '';
+  }
+
+  const session = deviceId ? await sessionForDevice(deviceId) : null;
+  if (!session || session.status !== 'active' || Date.now() > session.expiresAt) {
     return res.status(409).json({ error: 'Pemilik belum terhubung' });
   }
-  const active = await openSession('');
+
+  const active = await extendSession(session);
   res.json({
     sessionId: active.id,
+    deviceId,
     code: '',
     viewerToken: signToken(active.id, 'viewer'),
     expiresAt: active.expiresAt,
   });
 }));
 
-// Called automatically by the owner app on launch. Creates or reuses the single
-// active session and returns a fresh owner token. A code is still accepted for
-// compatibility with older installs.
+// Public device list for the dashboard selector. It only exposes labels and
+// online state; viewer tokens are still requested per device below.
+app.get('/api/devices', asyncHandler(async (req, res) => {
+  res.json({ devices: await listDevices() });
+}));
+
+// Called automatically by the owner app on launch. Creates or reuses the
+// session for this deviceId and returns a fresh owner token. The old 6-digit
+// code path is kept only for compatibility with installs that still have one.
 app.post('/api/pair/approve', asyncHandler(async (req, res) => {
   const body = req.body || {};
   const code = String(body.code || '').trim();
@@ -228,43 +359,65 @@ app.post('/api/pair/approve', asyncHandler(async (req, res) => {
       return res.status(400).json({ error: 'Sesi tidak tersedia' });
     }
     legacy.status = 'active';
-    legacy.deviceLabel = String(body.deviceLabel || '').slice(0, 80);
+    legacy.deviceId = cleanDeviceId(body.deviceId) || LEGACY_DEVICE_ID;
+    legacy.deviceLabel = cleanDeviceLabel(body.deviceLabel);
     await writeJson(`sessions/${legacy.id}.json`, legacy);
-    await writeJson(CURRENT_SESSION_KEY, { sid: legacy.id });
+    await writeJson(CURRENT_SESSION_KEY, { sid: legacy.id, deviceId: legacy.deviceId });
     return res.json({ sessionId: legacy.id, ownerToken: signToken(legacy.id, 'owner') });
   }
 
-  const session = await openSession(body.deviceLabel);
-  res.json({ sessionId: session.id, ownerToken: signToken(session.id, 'owner') });
+  const { session, device } = await openSessionForDevice(body.deviceId, body.deviceLabel);
+  res.json({
+    sessionId: session.id,
+    ownerToken: signToken(session.id, 'owner'),
+    deviceId: device.id,
+    deviceLabel: device.label,
+  });
 }));
 
 app.get('/api/session', auth(), asyncHandler(async (req, res) => {
   const session = await readJson(`sessions/${req.sid}.json`);
   if (!session) return res.status(404).json({ error: 'Sesi tidak ditemukan' });
+
   const pointer = await readJson(CURRENT_SESSION_KEY);
+  const deviceId = session.deviceId || (pointer && pointer.sid === req.sid ? pointer.deviceId : '') || '';
+  let current = false;
+  if (deviceId && deviceId !== LEGACY_DEVICE_ID) {
+    const device = await readDevice(deviceId);
+    current = !!device && device.sessionId === session.id;
+  } else {
+    current = !!pointer && pointer.sid === req.sid;
+  }
+
   res.json({
     status: session.status,
     expiresAt: session.expiresAt,
+    deviceId,
     deviceLabel: session.deviceLabel,
     ownerOnline: owners.has(session.id),
-    current: !!pointer && pointer.sid === req.sid,
+    current,
   });
 }));
 
-// Owner keeps the session alive while the app is running. Without this, a
-// locked phone would reconnect with an expired token and look "offline".
+// Owner keeps its device session alive while the app is running. Without this,
+// a locked phone would reconnect with an expired token and look "offline".
 app.post('/api/session/refresh', auth('owner'), asyncHandler(async (req, res) => {
   const session = await readJson(`sessions/${req.sid}.json`);
   if (!session) return res.status(404).json({ error: 'Sesi tidak ditemukan' });
   if (session.status !== 'active') return res.status(403).json({ error: 'Sesi tidak aktif' });
 
-  const maxExpiresAt = (session.createdAt || Date.now()) + MAX_SESSION_MS;
-  const extended = Math.min(Date.now() + SESSION_TTL_MS, maxExpiresAt);
-  session.expiresAt = Math.max(session.expiresAt || 0, extended);
-  await writeJson(`sessions/${session.id}.json`, session);
+  await extendSession(session);
+  if (session.deviceId && session.deviceId !== LEGACY_DEVICE_ID) {
+    const device = await readDevice(session.deviceId);
+    if (device) {
+      device.lastSeenAt = Date.now();
+      await writeJson(`devices/${session.deviceId}.json`, device);
+    }
+  }
   res.json({
     status: session.status,
     expiresAt: session.expiresAt,
+    deviceId: session.deviceId || '',
     ownerToken: signToken(session.id, 'owner'),
   });
 }));
@@ -308,6 +461,7 @@ app.get('/api/admin/sessions', asyncHandler(async (req, res) => {
     return {
       id: session.id,
       status: session.status,
+      deviceId: session.deviceId || '',
       deviceLabel: session.deviceLabel || '',
       createdAt: session.createdAt || null,
       expiresAt: session.expiresAt || null,

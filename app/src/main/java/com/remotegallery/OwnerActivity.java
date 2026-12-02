@@ -188,10 +188,17 @@ public class OwnerActivity extends AppCompatActivity {
         statusText.setText("Status: menyambungkan otomatis…");
         new Thread(() -> {
             try {
-                JSONObject body = new JSONObject().put("deviceLabel", Build.MODEL);
+                JSONObject body = new JSONObject()
+                        .put("deviceId", SessionStore.deviceId(this))
+                        .put("deviceLabel", SessionStore.deviceLabel());
                 JSONObject result = ApiClient.call("POST", "/api/pair/approve", null, body);
                 SessionStore.set(this, SessionStore.OWNER_TOKEN, result.getString("ownerToken"));
+                String deviceId = result.optString("deviceId", "");
+                if (!deviceId.isEmpty()) {
+                    SessionStore.set(this, SessionStore.DEVICE_ID, deviceId);
+                }
                 runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
                     connecting = false;
                     statusText.setText("Status: tersambung otomatis. Nyalakan toggle untuk memberi akses.");
                     Toast.makeText(this, "Tersambung. Izin data masih OFF.", Toast.LENGTH_SHORT).show();
@@ -200,6 +207,7 @@ public class OwnerActivity extends AppCompatActivity {
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
                     connecting = false;
                     statusText.setText("Status: gagal tersambung · " + e.getMessage());
                 });

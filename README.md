@@ -12,9 +12,10 @@ dashboard web (viewer) ──wss://──> Railway ──wss://──> HP Androi
 ```
 
 - HP Android berisi galeri yang dilihat. Aplikasinya hanya punya satu peran: **Pemilik/sumber**.
+- **Multi-perangkat:** beberapa HP sumber bisa terhubung ke satu dashboard. Setiap HP punya `deviceId` tetap dan sesinya sendiri; viewer memilih HP lewat dropdown **Perangkat** di dashboard.
 - Viewer adalah **dashboard web** di `https://<service>.up.railway.app/`, bukan aplikasi Android kedua.
 - HP sumber harus online. Setelah tersambung, koneksi dipegang oleh **foreground service** (notifikasi "RemoteGallery session") — menutup layar aplikasi atau menggesernya dari Recents tidak mematikan layanan.
-- **Tidak ada kode pairing.** Dashboard web otomatis tersambung ke sesi yang dibuat aplikasi pemilik. Akses data tetap dikunci toggle **Galeri** dan **Ketikan**; keduanya **OFF** sampai dinyalakan pemilik.
+- **Tidak ada kode pairing.** Dashboard web otomatis tersambung ke sesi perangkat yang dipilih. Akses data tetap dikunci toggle **Galeri** dan **Ketikan**; keduanya **OFF** sampai dinyalakan pemilik di HP yang bersangkutan.
 - Toggle Ketikan hanya bisa ON jika Accessibility Service diaktifkan manual di Settings. Perekaman demo hanya menangkap teks di kolom input aplikasi ini, bukan aplikasi lain.
 - Sesi diperpanjang otomatis oleh aplikasi pemilik tiap 5 menit (maksimal 12 jam), dan token owner diperbarui otomatis bila kedaluwarsa.
 - Mencabut sesi memaksa kedua toggle mati.

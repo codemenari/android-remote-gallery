@@ -21,6 +21,7 @@
     button.action.secondary { background: #e8edf7; color: #1b376f; }
     button.action.danger { background: #b3261e; }
     input { padding: 9px 11px; border: 1px solid #c9d3e6; border-radius: 6px; min-width: 220px; }
+    select { padding: 9px 11px; border: 1px solid #c9d3e6; border-radius: 6px; min-width: 240px; background: white; }
     .status { font-weight: 600; margin-bottom: 12px; }
     .code { font-size: 30px; letter-spacing: 8px; font-weight: 700; color: #1b376f; margin: 10px 0; }
     .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; }
@@ -55,14 +56,17 @@
       <div id="status" class="status">Belum terhubung</div>
 
       <div class="row">
-        <button class="action" onclick="pair()">Sambungkan otomatis</button>
+        <select id="deviceSelect" onchange="onDeviceChange()"></select>
+        <button class="action" onclick="pair()">Sambungkan</button>
         <button class="action secondary" onclick="requestList()">Muat ulang daftar</button>
         <button class="action danger" onclick="revoke()">Cabut sesi</button>
       </div>
 
+      <div id="deviceInfo" class="hint" style="margin: 0 0 14px;"></div>
+
       <div id="files" class="grid"></div>
 
-      <p class="hint">Tidak ada kode pairing. Dashboard otomatis tersambung ke sesi HP pemilik. Akses gambar dan log tetap menunggu toggle Galeri/Ketikan dinyalakan di HP.</p>
+      <p class="hint">Pilih HP sumber di daftar. Dashboard otomatis tersambung ke sesi perangkat itu; akses gambar dan log tetap menunggu toggle Galeri/Ketikan dinyalakan di HP.</p>
     </section>
 
     <section id="log" class="panel">
@@ -91,10 +95,15 @@
   <script>
     const $ = (id) => document.getElementById(id);
     const KEY_TOKEN = 'rg_viewer_token';
+    const KEY_DEVICE = 'rg_device_id';
     let pollTimer = null;
+    let deviceTimer = null;
     let socket = null;
     let currentFiles = [];
     let currentLogs = [];
+    let devices = [];
+    let currentDeviceId = localStorage.getItem(KEY_DEVICE) || '';
+    let pairing = false;
 
     function showTab(name) {
       ['viewer', 'log', 'admin'].forEach((tab) => {
@@ -118,77 +127,146 @@
       return data;
     }
 
-    async function pair() {
+    function stopPolling() {
       if (pollTimer) {
         clearInterval(pollTimer);
         pollTimer = null;
       }
+    }
+
+    function clearSession() {
+      stopPolling();
+      closeSocket();
+      localStorage.removeItem(KEY_TOKEN);
+      currentFiles = [];
+      $('files').textContent = '';
+    }
+
+    function renderDevices() {
+      const select = $('deviceSelect');
+      select.textContent = '';
+      if (devices.length === 0) {
+        const option = document.createElement('option');
+        option.value = '';
+        option.textContent = 'Belum ada HP sumber';
+        select.appendChild(option);
+        select.disabled = true;
+        $('deviceInfo').textContent = 'Buka aplikasi RemoteGallery di HP sumber untuk mendaftarkan perangkat.';
+        return;
+      }
+      select.disabled = false;
+      devices.forEach((device) => {
+        const option = document.createElement('option');
+        option.value = device.id;
+        const state = device.online ? 'online' : (device.status === 'revoked' ? 'dicabut' : 'offline');
+        option.textContent = (device.label || 'Android') + ' · ' + state;
+        select.appendChild(option);
+      });
+      if (!devices.some((device) => device.id === currentDeviceId)) {
+        const fallback = devices.find((device) => device.status === 'active') || devices[0];
+        currentDeviceId = fallback ? fallback.id : '';
+        localStorage.setItem(KEY_DEVICE, currentDeviceId);
+      }
+      select.value = currentDeviceId;
+      const selected = devices.find((device) => device.id === currentDeviceId);
+      $('deviceInfo').textContent = selected
+        ? 'Perangkat: ' + selected.label + ' · ID ' + selected.id.slice(0, 8)
+          + (selected.online ? ' · online' : ' · offline')
+        : '';
+    }
+
+    async function loadDevices() {
       try {
-        const result = await api('POST', '/api/pair');
+        const result = await api('GET', '/api/devices');
+        devices = result.devices || [];
+        renderDevices();
+      } catch (error) {
+        $('deviceInfo').textContent = 'Gagal memuat daftar perangkat: ' + error.message;
+      }
+      return devices;
+    }
+
+    async function refreshDevices() {
+      const list = await loadDevices();
+      if (!localStorage.getItem(KEY_TOKEN) && !pairing) {
+        const pick = list.find((device) => device.online && device.status === 'active')
+          || list.find((device) => device.status === 'active');
+        if (pick) {
+          currentDeviceId = pick.id;
+          localStorage.setItem(KEY_DEVICE, currentDeviceId);
+          $('deviceSelect').value = currentDeviceId;
+          pair(pick.id);
+        }
+      }
+    }
+
+    function onDeviceChange() {
+      const id = $('deviceSelect').value;
+      if (!id) return;
+      if (id === currentDeviceId && localStorage.getItem(KEY_TOKEN)) return;
+      currentDeviceId = id;
+      localStorage.setItem(KEY_DEVICE, id);
+      clearSession();
+      const option = $('deviceSelect').selectedOptions[0];
+      $('status').textContent = 'Menyambungkan ke ' + ((option && option.textContent) || 'perangkat') + '…';
+      pair(id);
+    }
+
+    async function pair(explicitDeviceId) {
+      if (pairing) return;
+      const requested = explicitDeviceId || currentDeviceId || $('deviceSelect').value || '';
+      pairing = true;
+      try {
+        const result = await api('POST', '/api/pair', null, requested ? { deviceId: requested } : undefined);
+        currentDeviceId = result.deviceId || requested;
+        localStorage.setItem(KEY_DEVICE, currentDeviceId);
         localStorage.setItem(KEY_TOKEN, result.viewerToken);
         $('status').textContent = 'Tersambung · menunggu pemilik online…';
         startPoll();
+        loadDevices();
       } catch (error) {
         if (String(error.message).includes('Pemilik belum terhubung')) {
           $('status').textContent = 'Menunggu HP pemilik tersambung…';
-          setTimeout(pair, 3000);
           return;
         }
         $('status').textContent = 'Error: ' + error.message;
+      } finally {
+        pairing = false;
       }
     }
 
     function startPoll() {
-      if (pollTimer) clearInterval(pollTimer);
+      stopPolling();
       const tick = async () => {
         const token = localStorage.getItem(KEY_TOKEN);
         if (!token) return;
         try {
           const session = await api('GET', '/api/session', token);
-          if (session.expiresAt && Date.now() > session.expiresAt) {
-            closeSocket();
-            localStorage.removeItem(KEY_TOKEN);
-            if (pollTimer) {
-              clearInterval(pollTimer);
-              pollTimer = null;
-            }
-            pair();
-            return;
+          if (session.deviceId && session.deviceId !== currentDeviceId) {
+            currentDeviceId = session.deviceId;
+            localStorage.setItem(KEY_DEVICE, currentDeviceId);
+            $('deviceSelect').value = currentDeviceId;
           }
-          if (session.current === false) {
-            closeSocket();
-            localStorage.removeItem(KEY_TOKEN);
-            if (pollTimer) {
-              clearInterval(pollTimer);
-              pollTimer = null;
-            }
-            pair();
+          if ((session.expiresAt && Date.now() > session.expiresAt) || session.current === false) {
+            clearSession();
+            pair(currentDeviceId);
             return;
           }
           if (session.status === 'active') {
+            const label = session.deviceLabel || 'HP pemilik';
             $('status').textContent = session.ownerOnline
-              ? 'Terhubung · pemilik online'
-              : 'Sesi aktif · menunggu pemilik online';
+              ? 'Terhubung · ' + label + ' online'
+              : 'Sesi aktif · menunggu ' + label + ' online';
             connectSocket(token);
           } else if (session.status === 'revoked') {
-            $('status').textContent = 'Sesi dicabut';
-            closeSocket();
-            localStorage.removeItem(KEY_TOKEN);
-            if (pollTimer) {
-              clearInterval(pollTimer);
-              pollTimer = null;
-            }
+            $('status').textContent = 'Sesi dicabut · buka aplikasi di HP untuk sesi baru';
+            clearSession();
           }
         } catch (error) {
           const message = String(error.message);
           if (/Token|Sesi|HTTP 401|HTTP 403|HTTP 404/.test(message)) {
-            closeSocket();
-            localStorage.removeItem(KEY_TOKEN);
-            if (pollTimer) {
-              clearInterval(pollTimer);
-              pollTimer = null;
-            }
-            pair();
+            clearSession();
+            pair(currentDeviceId);
             return;
           }
           $('status').textContent = 'Error: ' + error.message;
@@ -235,13 +313,8 @@
           showLog(msg);
         } else if (msg.type === 'error') {
           if (/Sesi tidak aktif|Token tidak valid/.test(String(msg.error || ''))) {
-            closeSocket();
-            localStorage.removeItem(KEY_TOKEN);
-            if (pollTimer) {
-              clearInterval(pollTimer);
-              pollTimer = null;
-            }
-            pair();
+            clearSession();
+            pair(currentDeviceId);
             return;
           }
           const text = 'Error: ' + msg.error;
@@ -397,13 +470,11 @@
       if (!token) return;
       try {
         await api('DELETE', '/api/session', token);
-        closeSocket();
-        localStorage.removeItem(KEY_TOKEN);
-        if (pollTimer) clearInterval(pollTimer);
-        $('files').textContent = '';
+        clearSession();
         $('logFiles').textContent = '';
         $('logContent').textContent = 'Pilih tanggal untuk membuka isi log.';
         $('status').textContent = 'Sesi dicabut';
+        loadDevices();
       } catch (error) {
         $('status').textContent = 'Error: ' + error.message;
       }
@@ -416,7 +487,7 @@
         const result = await api('GET', '/api/admin/sessions', null, undefined, token);
         const table = document.createElement('table');
         const head = document.createElement('tr');
-        ['ID sesi', 'Status', 'Perangkat', 'Online', 'Kedaluwarsa'].forEach((label) => {
+        ['ID sesi', 'Status', 'Perangkat', 'ID perangkat', 'Online', 'Kedaluwarsa'].forEach((label) => {
           const th = document.createElement('th');
           th.textContent = label;
           head.appendChild(th);
@@ -429,6 +500,7 @@
             session.id,
             session.status,
             session.deviceLabel || '-',
+            session.deviceId || '-',
             session.ownerOnline ? 'ya' : 'tidak',
             session.expiresAt ? new Date(session.expiresAt).toLocaleString('id-ID') : '-',
           ];
@@ -449,8 +521,14 @@
       }
     }
 
-    if (localStorage.getItem(KEY_TOKEN)) startPoll();
-    else pair();
+    async function bootstrap() {
+      await refreshDevices();
+      if (localStorage.getItem(KEY_TOKEN)) startPoll();
+      if (deviceTimer) clearInterval(deviceTimer);
+      deviceTimer = setInterval(refreshDevices, 4000);
+    }
+
+    bootstrap();
   </script>
 </body>
 </html>

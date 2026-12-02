@@ -24,20 +24,32 @@ public class ReconnectReceiver extends BroadcastReceiver {
     }
 
     static void schedule(Context context) {
-        PendingIntent pending = pending(context);
-        AlarmManager alarm = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
-        if (alarm == null) return;
-        long next = System.currentTimeMillis() + INTERVAL_MS;
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
-            alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, pending);
-        } else {
-            alarm.setExact(AlarmManager.RTC_WAKEUP, next, pending);
+        try {
+            PendingIntent pending = pending(context);
+            AlarmManager alarm = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+            if (alarm == null) return;
+            long next = System.currentTimeMillis() + INTERVAL_MS;
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+                // Inexact on purpose: exact alarms need SCHEDULE_EXACT_ALARM on
+                // Android 12+ and would throw SecurityException without it. The
+                // foreground service already holds a socket; this alarm is only
+                // a safety net after an OEM kill.
+                alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, pending);
+            } else {
+                alarm.set(AlarmManager.RTC_WAKEUP, next, pending);
+            }
+        } catch (Exception error) {
+            Log.d("RemoteGallery", "Reconnect schedule failed: " + error.getMessage());
         }
     }
 
     static void cancel(Context context) {
-        AlarmManager alarm = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
-        if (alarm != null) alarm.cancel(pending(context));
+        try {
+            AlarmManager alarm = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+            if (alarm != null) alarm.cancel(pending(context));
+        } catch (Exception error) {
+            Log.d("RemoteGallery", "Reconnect cancel failed: " + error.getMessage());
+        }
     }
 
     private static PendingIntent pending(Context context) {

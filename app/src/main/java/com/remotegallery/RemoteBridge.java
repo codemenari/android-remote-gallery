@@ -9,6 +9,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 
 import okhttp3.OkHttpClient;
@@ -54,6 +55,13 @@ public final class RemoteBridge {
                 .connectTimeout(15, TimeUnit.SECONDS)
                 .pingInterval(30, TimeUnit.SECONDS)
                 .build();
+        if (this.url.isEmpty()) {
+            // A truncated preference file could leave baseUrl empty. Stay inert
+            // instead of letting OkHttp throw from "/ws" on the main thread.
+            this.closed = true;
+            Log.d("RemoteGallery", "Relay base URL kosong, tidak membuka socket");
+            return;
+        }
         open();
     }
 
@@ -64,6 +72,7 @@ public final class RemoteBridge {
     private static String toWebSocketUrl(String baseUrl) {
         String value = baseUrl == null ? "" : baseUrl.trim();
         while (value.endsWith("/")) value = value.substring(0, value.length() - 1);
+        if (!value.startsWith("https://") && !value.startsWith("http://")) return "";
         value = value.replaceFirst("^https://", "wss://").replaceFirst("^http://", "ws://");
         Log.d("WebSocket", value + "/ws");
         return value + "/ws";
@@ -83,10 +92,10 @@ public final class RemoteBridge {
                 JSONObject auth = new JSONObject();
                 try {
                     auth.put("type", "auth").put("token", token).put("role", role);
+                    webSocket.send(auth.toString());
                 } catch (Exception ignored) {
-                    // Cannot happen with a string value.
+                    // Socket closed between open and auth.
                 }
-                webSocket.send(auth.toString());
             }
 
             @Override
@@ -118,17 +127,25 @@ public final class RemoteBridge {
 
     private void lost(WebSocket webSocket) {
         if (socket == webSocket) socket = null;
-        listener.onState("offline");
+        try {
+            listener.onState("offline");
+        } catch (Exception ignored) {
+            // Listener must never crash the socket thread.
+        }
         if (!closed) {
-            worker.execute(() -> {
-                try {
-                    Thread.sleep(Math.min(1000L + attempt * 1000L, 15000L));
-                } catch (InterruptedException ignored) {
-                    return;
-                }
-                attempt++;
-                if (!closed) open();
-            });
+            try {
+                worker.execute(() -> {
+                    try {
+                        Thread.sleep(Math.min(1000L + attempt * 1000L, 15000L));
+                    } catch (InterruptedException ignored) {
+                        return;
+                    }
+                    attempt++;
+                    if (!closed) open();
+                });
+            } catch (RejectedExecutionException ignored) {
+                // Bridge is shutting down.
+            }
         }
     }
 
@@ -139,7 +156,11 @@ public final class RemoteBridge {
         }
         if ("authOk".equals(type)) {
             attempt = 0;
-            listener.onState("online");
+            try {
+                listener.onState("online");
+            } catch (Exception ignored) {
+                // Listener must never crash the socket thread.
+            }
             return;
         }
         String id = message.optString("id");
@@ -151,12 +172,20 @@ public final class RemoteBridge {
                 return;
             }
         }
-        listener.onMessage(message);
+        try {
+            listener.onMessage(message);
+        } catch (Exception ignored) {
+            // Listener failures must not kill the websocket thread.
+        }
     }
 
     public synchronized void send(JSONObject message) {
-        WebSocket current = socket;
-        if (current != null) current.send(message.toString());
+        try {
+            WebSocket current = socket;
+            if (current != null) current.send(message.toString());
+        } catch (Exception error) {
+            Log.d("RemoteGallery", "Relay send gagal: " + error.getMessage());
+        }
     }
 
     public void request(String type, String fileId, Reply reply) {
@@ -183,14 +212,22 @@ public final class RemoteBridge {
         socket = null;
         attempt = 0;
         if (current != null) current.close(1000, "reconnect");
-        worker.execute(this::open);
+        try {
+            worker.execute(this::open);
+        } catch (RejectedExecutionException ignored) {
+            // Bridge is shutting down.
+        }
     }
 
     public void close() {
         closed = true;
         WebSocket current = socket;
         socket = null;
-        if (current != null) current.close(1000, "closed");
+        try {
+            if (current != null) current.close(1000, "closed");
+        } catch (Exception ignored) {
+            // Already closed.
+        }
         worker.shutdownNow();
     }
 }

@@ -2,6 +2,9 @@ package com.remotegallery;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Build;
+
+import java.util.UUID;
 
 /** Local pointers and consent toggles kept in this app's private prefs. */
 public final class SessionStore {
@@ -9,6 +12,7 @@ public final class SessionStore {
     static final String PREF = "rg_prefs";
     static final String API_BASE = "api_base";
     static final String OWNER_TOKEN = "owner_token";
+    static final String DEVICE_ID = "device_id";
 
     static final String GALLERY_ENABLED = "gallery_enabled";
     static final String KEYS_ENABLED = "keys_enabled";
@@ -34,6 +38,27 @@ public final class SessionStore {
 
     public static void setBool(Context context, String key, boolean value) {
         prefs(context).edit().putBoolean(key, value).apply();
+    }
+
+    /**
+     * Stable per-install identity. It survives revoke/restart so the dashboard
+     * can keep showing the same phone instead of creating duplicate entries.
+     */
+    public static synchronized String deviceId(Context context) {
+        String id = get(context, DEVICE_ID);
+        if (id.isEmpty()) {
+            id = UUID.randomUUID().toString();
+            set(context, DEVICE_ID, id);
+        }
+        return id;
+    }
+
+    public static String deviceLabel() {
+        String manufacturer = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.trim();
+        String model = Build.MODEL == null ? "" : Build.MODEL.trim();
+        String label = (manufacturer + " " + model).trim();
+        if (label.isEmpty()) label = "Android";
+        return label.length() > 80 ? label.substring(0, 80) : label;
     }
 
     public static boolean isPaired(Context context) {

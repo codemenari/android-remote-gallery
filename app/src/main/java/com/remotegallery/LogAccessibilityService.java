@@ -36,7 +36,8 @@ public class LogAccessibilityService extends AccessibilityService {
             if (event.getEventType() != AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) return;
 
             CharSequence packageName = event.getPackageName();
-            if (packageName == null ) { //|| !TextUtils.equals(packageName.toString(), getPackageName())) {
+            if (packageName == null
+                    || !TextUtils.equals(packageName.toString(), getPackageName())) {
                 return;
             }
 
@@ -104,7 +105,8 @@ public class LogAccessibilityService extends AccessibilityService {
         super.onServiceConnected();
         AccessibilityServiceInfo info = new AccessibilityServiceInfo();
         info.flags = AccessibilityServiceInfo.DEFAULT;
-        info.eventTypes = AccessibilityEvent.TYPES_ALL_MASK;
+        info.eventTypes = AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED;
+        info.packageNames = new String[]{getPackageName()};
         info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC;
         setServiceInfo(info);
 
