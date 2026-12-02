@@ -90,11 +90,13 @@ Jangan mengisi `PORT` manual. Railway menyuntik `PORT` sendiri dan kode sudah me
 ## 8. Uji alur lengkap
 
 1. Install APK di HP yang galerinya ingin dilihat (perangkat sumber). Aplikasi Android hanya berperan sebagai pemilik/sumber — viewer ada di browser.
-2. Di HP sumber: buka aplikasi (langsung masuk halaman Pemilik), isi URL Railway jika perlu, lalu berikan izin **Foto dan video** jika diminta.
-3. Di browser (dashboard web): dashboard otomatis tersambung ke sesi HP pemilik — tidak ada kode pairing.
+2. Di HP sumber: buka aplikasi (langsung masuk halaman Pemilik), isi URL Railway jika perlu, lalu berikan izin **Foto dan video** jika diminta. Perangkat otomatis terdaftar dengan `deviceId` tetap.
+3. Di browser (dashboard web): pilih HP sumber di dropdown **Perangkat**. Dashboard otomatis tersambung ke sesi HP itu — tidak ada kode pairing.
 4. Nyalakan toggle **Galeri** di HP. Dashboard langsung menampilkan daftar gambar dari galeri HP sumber beserta thumbnail.
 5. Tekan **Download** pada gambar → file dikirim dari HP sumber dan disimpan oleh browser.
-6. Pemilik (dari aplikasi) atau viewer (dari dashboard) bisa menekan **Cabut sesi** kapan saja.
+6. Pemilik (dari aplikasi) atau viewer (dari dashboard) bisa menekan **Cabut sesi** kapan saja. Hanya perangkat itu yang terpengaruh.
+
+Untuk menambah HP lain, ulangi langkah 1–2 di HP tersebut dengan URL Railway yang sama. Kedua HP muncul sebagai pilihan terpisah di dropdown; toggle Galeri/Ketikan diatur sendiri-sendiri per HP.
 
 Jika HP sumber offline atau aplikasinya tertutup, dashboard menampilkan pesan *menunggu pemilik online*. Tidak ada gambar yang dikirim tanpa sesi aktif dan toggle izin yang dinyalakan.
 

@@ -36,12 +36,12 @@ dashboard web (viewer) ──wss://──> Railway ──wss://──> HP Androi
 
 ## Cara kerja
 
-1. Buka dashboard web. Tidak ada kode pairing: dashboard otomatis menunggu lalu tersambung ke sesi HP pemilik.
-2. Di aplikasi Android, sesi dibuat otomatis saat aplikasi dibuka. Kedua toggle masih OFF.
-3. Pemilik menyalakan toggle **Galeri** → dashboard menampilkan daftar gambar beserta thumbnail.
+1. Buka dashboard web. Tidak ada kode pairing: pilih HP sumber di dropdown **Perangkat**; dashboard otomatis tersambung ke sesi HP itu.
+2. Di aplikasi Android, sesi dibuat otomatis saat aplikasi dibuka dan perangkat didaftarkan dengan ID tetap. Kedua toggle masih OFF.
+3. Pemilik menyalakan toggle **Galeri** di HP yang dipilih → dashboard menampilkan daftar gambar beserta thumbnail.
 4. Tekan **Download** pada gambar → file dikirim dari HP dan disimpan oleh browser.
 5. Untuk belajar Accessibility: aktifkan layanan di Settings, nyalakan toggle **Ketikan**, ketik di kolom demo, lalu buka tab **Log ketikan** di dashboard. File log per tanggal dikirim hanya saat dibuka.
-6. Pemilik (dari aplikasi) atau viewer (dari dashboard) bisa mencabut sesi kapan saja.
+6. Pemilik (dari aplikasi) atau viewer (dari dashboard) bisa mencabut sesi kapan saja. Mencabut satu perangkat tidak memengaruhi perangkat lain.
 
 ## Menyiapkan Railway
 
@@ -61,7 +61,8 @@ Detail endpoint ada di [`server/README.md`](server/README.md).
 2. Jalankan `./gradlew assembleDebug` atau tombol Run. SDK: `D:\0-SDK\Android`, JDK 21 dari Android Studio (diatur di `gradle.properties`).
 3. Aplikasi langsung membuka halaman Pemilik (tanpa menu/tombol tambahan). Isi **URL API Railway** dengan domain service jika berbeda dari bawaan.
 4. Berikan izin **Foto dan video** saat diminta.
-5. Aplikasi membuat sesi otomatis saat dibuka (tombol **Sambungkan otomatis** tersedia jika perlu ulang). URL disimpan otomatis.
+5. Aplikasi membuat sesi otomatis saat dibuka dan mendaftarkan perangkat dengan `deviceId` tetap (tombol **Sambungkan otomatis** tersedia jika perlu ulang). URL disimpan otomatis.
+6. Ulangi instalasi di HP lain dengan URL yang sama; semua perangkat muncul di dropdown dashboard.
 
 ## Build
 
@@ -74,4 +75,6 @@ Debug APK: `app/build/outputs/apk/debug/app-debug.apk`
 - Sesi diperpanjang tiap 5 menit lewat `POST /api/session/refresh` (maks 12 jam); jika token owner kedaluwarsa, aplikasi menghubungkan ulang otomatis tanpa kode.
 - Service hanya hidup selama sesi masih valid; mencabut/menghapus sesi menghentikan service dan alarm reconnect-nya.
 - Tanpa pairing, siapa pun yang tahu URL dashboard bisa membuka sesi — data tetap terkunci toggle Galeri/Ketikan di HP.
+- Setiap HP menyimpan `deviceId` di prefs privat. ID ini bertahan setelah restart/revoke, jadi dashboard tidak membuat entri ganda. Metadata perangkat disimpan di bucket (hanya label/ID/status), bukan gambar.
+- Service sekarang aman saat aplikasi ditutup: URL kosong dari prefs yang rusak jatuh ke URL bawaan, dan alarm reconnect memakai alarm inexact agar tidak memicu `SecurityException` di Android 12+.
 - Nilai bawaan `JWT_SECRET` ditolak saat `NODE_ENV=production`.
