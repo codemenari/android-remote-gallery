@@ -5,111 +5,397 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>RemoteGallery Dashboard</title>
   <style>
-    :root { color-scheme: light; }
-    body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, sans-serif; background: #f5f7fb; color: #1c2536; }
-    header { background: #1b376f; color: white; padding: 18px 24px; }
-    header h1 { margin: 0; font-size: 20px; }
-    header p { margin: 6px 0 0; font-size: 13px; opacity: .85; }
-    nav { display: flex; gap: 8px; padding: 16px 24px 0; }
-    nav button { border: 1px solid #c9d3e6; background: white; padding: 8px 16px; border-radius: 6px; cursor: pointer; }
-    nav button.active { background: #2e5aac; border-color: #2e5aac; color: white; }
-    main { padding: 20px 24px 40px; max-width: 1100px; }
-    .panel { display: none; background: white; border: 1px solid #e1e6f0; border-radius: 8px; padding: 20px; }
-    .panel.active { display: block; }
-    .row { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
-    button.action { background: #2e5aac; color: white; border: 0; border-radius: 6px; padding: 9px 14px; cursor: pointer; }
-    button.action.secondary { background: #e8edf7; color: #1b376f; }
-    button.action.danger { background: #b3261e; }
-    input { padding: 9px 11px; border: 1px solid #c9d3e6; border-radius: 6px; min-width: 220px; }
-    select { padding: 9px 11px; border: 1px solid #c9d3e6; border-radius: 6px; min-width: 240px; background: white; }
-    .status { font-weight: 600; margin-bottom: 12px; }
-    .code { font-size: 30px; letter-spacing: 8px; font-weight: 700; color: #1b376f; margin: 10px 0; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; }
-    .card { border: 1px solid #e1e6f0; border-radius: 8px; overflow: hidden; }
-    .card img { width: 100%; height: 140px; object-fit: cover; display: block; background: #eef1f7; }
-    .card .body { padding: 10px; font-size: 13px; }
-    .card .name { word-break: break-all; margin-bottom: 8px; }
-    .card button { background: #2e5aac; color: white; border: 0; border-radius: 5px; padding: 6px 10px; cursor: pointer; font-size: 12px; }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid #e6eaf2; word-break: break-all; }
-    th { color: #526075; }
-    .hint { font-size: 12px; color: #667085; margin-top: 18px; }
-    .error { color: #b3261e; }
-    .ok { color: #137333; }
-    pre.log { white-space: pre-wrap; word-break: break-word; background: #f7f9fc; border: 1px solid #e1e6f0; border-radius: 6px; padding: 12px; min-height: 120px; font-size: 13px; }
+    :root {
+      color-scheme: light;
+      --navy: #0f172a;
+      --navy-2: #16233c;
+      --accent: #2563eb;
+      --accent-soft: #e8efff;
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --line: #dbe3ee;
+      --text: #162033;
+      --muted: #64748b;
+      --ok: #15803d;
+      --ok-soft: #dcfce7;
+      --warn: #b45309;
+      --warn-soft: #fef3c7;
+      --danger: #b91c1c;
+      --danger-soft: #fee2e2;
+      --radius: 12px;
+      --shadow: 0 10px 30px rgba(15, 23, 42, .06);
+    }
+    * { box-sizing: border-box; }
+    html, body { min-height: 100%; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    button, input, select { font: inherit; }
+    button { cursor: pointer; }
+    .hidden { display: none !important; }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      flex-wrap: wrap;
+      padding: 12px 22px;
+      background: rgba(255, 255, 255, .96);
+      border-bottom: 1px solid var(--line);
+      backdrop-filter: blur(10px);
+    }
+    .brand { display: flex; align-items: center; gap: 11px; min-width: 210px; }
+    .brand .logo {
+      width: 38px;
+      height: 38px;
+      border-radius: 11px;
+      display: grid;
+      place-items: center;
+      background: linear-gradient(140deg, #2563eb, #0ea5e9);
+      color: #fff;
+      font-weight: 800;
+      letter-spacing: .5px;
+      box-shadow: 0 6px 16px rgba(37, 99, 235, .28);
+    }
+    .brand strong { display: block; font-size: 15px; line-height: 1.15; }
+    .brand span { display: block; font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+    .topbar-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-left: auto; }
+    .field { display: flex; align-items: center; gap: 8px; }
+    .field label { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; }
+    select, input[type="password"] {
+      min-width: 210px;
+      padding: 9px 11px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: #fff;
+      color: var(--text);
+      outline: none;
+    }
+    select:focus, input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(37, 99, 235, .13); }
+    .btn {
+      border: 1px solid transparent;
+      border-radius: 9px;
+      padding: 9px 13px;
+      font-size: 13px;
+      font-weight: 600;
+      background: #eef2f8;
+      color: var(--text);
+      white-space: nowrap;
+    }
+    .btn:hover { filter: brightness(.97); }
+    .btn:disabled { opacity: .45; cursor: not-allowed; filter: none; }
+    .btn.primary { background: var(--accent); color: #fff; }
+    .btn.danger { background: var(--danger-soft); color: var(--danger); }
+    .btn.ghost { background: #fff; border-color: var(--line); color: #334155; }
+    .btn.small { padding: 6px 10px; font-size: 12px; border-radius: 7px; }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 11px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      background: #eef2f8;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+    .pill.online { background: var(--ok-soft); color: var(--ok); }
+    .pill.wait { background: var(--warn-soft); color: var(--warn); }
+    .pill.offline { background: #eef2f8; color: var(--muted); }
+    .pill.error { background: var(--danger-soft); color: var(--danger); }
+
+    .shell { display: grid; grid-template-columns: 230px minmax(0, 1fr); min-height: calc(100vh - 64px); }
+    .sidebar {
+      position: sticky;
+      top: 64px;
+      align-self: start;
+      height: calc(100vh - 64px);
+      padding: 18px 14px;
+      background: linear-gradient(180deg, var(--navy), var(--navy-2));
+      color: #cbd5e1;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .side-label { font-size: 10.5px; letter-spacing: 1.1px; text-transform: uppercase; color: #7f8ea8; padding: 0 10px; }
+    .menu { display: flex; flex-direction: column; gap: 5px; }
+    .nav-btn {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      padding: 10px 11px;
+      border: 0;
+      border-radius: 9px;
+      background: transparent;
+      color: #cbd5e1;
+      font-size: 13.5px;
+      font-weight: 600;
+      text-align: left;
+    }
+    .nav-btn svg { width: 17px; height: 17px; flex: none; opacity: .9; }
+    .nav-btn:hover { background: rgba(255, 255, 255, .07); color: #fff; }
+    .nav-btn.active { background: #fff; color: var(--navy); box-shadow: 0 6px 16px rgba(0, 0, 0, .18); }
+    .side-note { margin-top: auto; padding: 12px; border: 1px solid rgba(255, 255, 255, .12); border-radius: 10px; font-size: 11.5px; line-height: 1.5; color: #9fb0c9; }
+    .side-note strong { color: #e2e8f0; }
+
+    .content { padding: 24px; min-width: 0; }
+    .panel { display: none; max-width: 1180px; margin: 0 auto; }
+    .panel.active { display: block; animation: fade .16s ease-out; }
+    @keyframes fade { from { opacity: .35; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+    .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 16px; }
+    .page-head h1 { margin: 0; font-size: 22px; letter-spacing: -.3px; }
+    .page-head p { margin: 5px 0 0; color: var(--muted); font-size: 13px; }
+    .head-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+    .notice { padding: 11px 13px; border-radius: 10px; font-size: 12.5px; line-height: 1.5; margin-bottom: 14px; border: 1px solid transparent; }
+    .notice.info { background: var(--accent-soft); color: #1d4ed8; }
+    .notice.ok { background: var(--ok-soft); color: var(--ok); }
+    .notice.error { background: var(--danger-soft); color: var(--danger); }
+    .notice.warn { background: var(--warn-soft); color: var(--warn); }
+
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(178px, 1fr)); gap: 14px; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow); display: flex; flex-direction: column; }
+    .card .shot { position: relative; background: #e8edf5; }
+    .card img { width: 100%; height: 138px; object-fit: cover; display: block; background: #e8edf5; }
+    .card img.loading { opacity: .35; }
+    .card .body { padding: 10px 11px 11px; display: flex; flex-direction: column; gap: 8px; flex: 1; }
+    .card .name { font-size: 12.5px; font-weight: 600; line-height: 1.35; word-break: break-all; }
+    .card .meta { font-size: 11px; color: var(--muted); margin-top: auto; }
+    .card .btn { width: 100%; }
+    .skeleton { min-height: 205px; border-radius: var(--radius); background: linear-gradient(100deg, #e9eef6 20%, #f6f8fb 40%, #e9eef6 60%); background-size: 200% 100%; animation: shimmer 1.2s infinite linear; border: 1px solid var(--line); }
+    @keyframes shimmer { from { background-position: 180% 0; } to { background-position: -40% 0; } }
+    .empty { grid-column: 1 / -1; padding: 46px 20px; text-align: center; color: var(--muted); background: #fff; border: 1px dashed var(--line); border-radius: var(--radius); font-size: 13px; }
+
+    .pager { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
+    .pager .page-label { font-size: 12.5px; color: var(--muted); min-width: 130px; text-align: center; }
+    .pager select { min-width: 92px; padding: 7px 9px; font-size: 12px; }
+
+    .table-wrap { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); overflow: auto; box-shadow: var(--shadow); }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    thead th { position: sticky; top: 0; background: #f8fafc; color: #475569; text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .5px; padding: 10px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+    tbody td { padding: 10px 12px; border-bottom: 1px solid #edf1f7; vertical-align: top; }
+    tbody tr:last-child td { border-bottom: 0; }
+    tbody tr:hover { background: #f8fbff; }
+    .mono { font-variant-numeric: tabular-nums; white-space: nowrap; color: #475569; }
+    .log-text { word-break: break-word; min-width: 220px; }
+    .source-badge { display: inline-block; padding: 3px 7px; border-radius: 999px; background: var(--accent-soft); color: #1d4ed8; font-size: 11px; font-weight: 700; white-space: nowrap; }
+    .table-empty { padding: 34px 16px; text-align: center; color: var(--muted); }
+
+    .admin-row { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+    .admin-row input { flex: 1; min-width: 220px; }
+
+    @media (max-width: 900px) {
+      .shell { grid-template-columns: 1fr; }
+      .sidebar { position: static; height: auto; padding: 10px 14px; }
+      .side-label, .side-note { display: none; }
+      .menu { flex-direction: row; overflow-x: auto; }
+      .nav-btn { width: auto; white-space: nowrap; }
+      .content { padding: 18px; }
+    }
+    @media (max-width: 640px) {
+      .topbar { padding: 12px 14px; gap: 12px; }
+      .topbar-controls { width: 100%; margin-left: 0; }
+      .topbar-controls .field { flex: 1 1 100%; }
+      .topbar-controls select { width: 100%; }
+      .topbar-controls .btn { flex: 1; }
+      .grid { grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 10px; }
+      .card img { height: 118px; }
+    }
   </style>
 </head>
 <body>
-  <header>
-    <h1>RemoteGallery Dashboard</h1>
-    <p>Gambar dibaca langsung dari HP pemilik. Tidak ada file yang disimpan di server.</p>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">RG</div>
+      <div>
+        <strong>RemoteGallery</strong>
+        <span>Dashboard perangkat sumber</span>
+      </div>
+    </div>
+    <div class="topbar-controls">
+      <div class="field">
+        <label for="deviceSelect">Perangkat</label>
+        <select id="deviceSelect" aria-label="Pilih perangkat sumber"></select>
+      </div>
+      <span id="connPill" class="pill offline">Belum tersambung</span>
+      <button id="connectBtn" class="btn primary">Sambungkan</button>
+      <button id="revokeBtn" class="btn danger">Cabut sesi</button>
+    </div>
   </header>
 
-  <nav>
-    <button id="tabViewer" class="active" onclick="showTab('viewer')">Viewer</button>
-    <button id="tabLog" onclick="showTab('log')">Log ketikan</button>
-    <button id="tabAdmin" onclick="showTab('admin')">Admin</button>
-  </nav>
-
-  <main>
-    <section id="viewer" class="panel active">
-      <div id="status" class="status">Belum terhubung</div>
-
-      <div class="row">
-        <select id="deviceSelect" onchange="onDeviceChange()"></select>
-        <button class="action" onclick="pair()">Sambungkan</button>
-        <button class="action secondary" onclick="requestList()">Muat ulang daftar</button>
-        <button class="action danger" onclick="revoke()">Cabut sesi</button>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="side-label">Menu</div>
+      <nav class="menu" id="menu">
+        <button class="nav-btn active" data-tab="gallery">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+          Gallery
+        </button>
+        <button class="nav-btn" data-tab="keylogger">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M6 14h.01M18 14h.01M9 14h6"/></svg>
+          Keylogger
+        </button>
+        <button class="nav-btn" data-tab="admin">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2 4 6v6c0 5 3.4 8.4 8 10 4.6-1.6 8-5 8-10V6l-8-4Z"/><path d="m9 12 2 2 4-4"/></svg>
+          Admin
+        </button>
+      </nav>
+      <div class="side-note">
+        <strong>Akses berbasis izin.</strong> Gambar dan log hanya dikirim saat toggle Galeri/Ketikan di HP menyala. Tidak ada file yang disimpan di server.
       </div>
+    </aside>
 
-      <div id="deviceInfo" class="hint" style="margin: 0 0 14px;"></div>
+    <main class="content">
+      <section id="gallery" class="panel active">
+        <div class="page-head">
+          <div>
+            <h1>Gallery</h1>
+            <p id="gallerySummary">Pilih perangkat lalu sambungkan.</p>
+          </div>
+          <div class="head-actions">
+            <button id="reloadGallery" class="btn ghost">Muat ulang</button>
+          </div>
+        </div>
+        <div id="galleryNotice" class="notice hidden"></div>
+        <div id="files" class="grid"></div>
+        <div class="pager">
+          <button id="galleryPrev" class="btn ghost">‹ Sebelumnya</button>
+          <span id="galleryPage" class="page-label">Halaman 1</span>
+          <button id="galleryNext" class="btn ghost">Berikutnya ›</button>
+        </div>
+      </section>
 
-      <div id="files" class="grid"></div>
+      <section id="keylogger" class="panel">
+        <div class="page-head">
+          <div>
+            <h1>Keylogger</h1>
+            <p id="logSummary">Pilih tanggal untuk melihat isi log.</p>
+          </div>
+          <div class="head-actions">
+            <select id="logDate" aria-label="Pilih tanggal log"></select>
+            <button id="reloadLogs" class="btn ghost">Muat daftar</button>
+            <button id="downloadLog" class="btn ghost">Download</button>
+          </div>
+        </div>
+        <div class="notice info">
+          Sumber teks saat ini hanya <strong>RemoteGallery (demo)</strong>. Aplikasi ini tidak membaca ketikan dari WhatsApp atau aplikasi lain.
+        </div>
+        <div id="logNotice" class="notice hidden"></div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:110px;">Waktu</th><th style="width:190px;">Sumber</th><th>Teks</th></tr>
+            </thead>
+            <tbody id="logRows">
+              <tr><td colspan="3" class="table-empty">Belum ada log yang dimuat.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="pager">
+          <button id="logPrev" class="btn ghost">‹ Sebelumnya</button>
+          <span id="logPage" class="page-label">Halaman 1</span>
+          <button id="logNext" class="btn ghost">Berikutnya ›</button>
+          <select id="logPageSize" aria-label="Baris per halaman">
+            <option value="25">25 / halaman</option>
+            <option value="50" selected>50 / halaman</option>
+            <option value="100">100 / halaman</option>
+          </select>
+        </div>
+      </section>
 
-      <p class="hint">Pilih HP sumber di daftar. Dashboard otomatis tersambung ke sesi perangkat itu; akses gambar dan log tetap menunggu toggle Galeri/Ketikan dinyalakan di HP.</p>
-    </section>
-
-    <section id="log" class="panel">
-      <div id="logStatus" class="status">Belum ada permintaan log</div>
-
-      <div class="row">
-        <button class="action secondary" onclick="requestLogs()">Muat daftar log</button>
-      </div>
-
-      <div id="logFiles"></div>
-      <pre id="logContent" class="log">Pilih tanggal untuk membuka isi log.</pre>
-
-      <p class="hint">Log hanya dibuat di kolom demo aplikasi pemilik, tersimpan di HP pemilik, dan baru dikirim saat pemilik menyalakan toggle Ketikan. Tidak ada ketikan aplikasi lain yang direkam.</p>
-    </section>
-
-    <section id="admin" class="panel">
-      <div class="row">
-        <input id="adminToken" type="password" placeholder="Token admin">
-        <button class="action" onclick="loadAdmin()">Muat sesi</button>
-      </div>
-      <div id="adminResult"></div>
-      <p class="hint">Token admin diatur lewat variabel <code>DASHBOARD_TOKEN</code> di Railway.</p>
-    </section>
-  </main>
+      <section id="admin" class="panel">
+        <div class="page-head">
+          <div>
+            <h1>Admin</h1>
+            <p>Status sesi dan perangkat terdaftar.</p>
+          </div>
+        </div>
+        <div class="admin-row">
+          <input id="adminToken" type="password" placeholder="Token admin (DASHBOARD_TOKEN)">
+          <button id="adminLoad" class="btn primary">Muat sesi</button>
+        </div>
+        <div id="adminNotice" class="notice hidden"></div>
+        <div id="adminResult" class="table-wrap"></div>
+      </section>
+    </main>
+  </div>
 
   <script>
     const $ = (id) => document.getElementById(id);
     const KEY_TOKEN = 'rg_viewer_token';
     const KEY_DEVICE = 'rg_device_id';
-    let pollTimer = null;
-    let deviceTimer = null;
-    let socket = null;
-    let currentFiles = [];
-    let currentLogs = [];
-    let devices = [];
-    let currentDeviceId = localStorage.getItem(KEY_DEVICE) || '';
-    let pairing = false;
+    const GALLERY_LIMIT = 24;
+    const THUMB_CACHE_MAX = 120;
+    const DEFAULT_LOG_SOURCE = 'RemoteGallery (demo)';
+
+    const state = {
+      devices: [],
+      currentDeviceId: localStorage.getItem(KEY_DEVICE) || '',
+      pollTimer: null,
+      deviceTimer: null,
+      socket: null,
+      pairing: false,
+      gallery: {
+        files: [],
+        offset: 0,
+        total: 0,
+        limit: GALLERY_LIMIT,
+        thumbs: new Map(),
+        pending: new Set(),
+        loading: false,
+      },
+      log: {
+        files: [],
+        id: '',
+        entries: [],
+        allEntries: [],
+        clientPaged: false,
+        offset: 0,
+        total: 0,
+        limit: 50,
+        loading: false,
+        downloading: false,
+      },
+    };
 
     function showTab(name) {
-      ['viewer', 'log', 'admin'].forEach((tab) => {
-        $(tab).classList.toggle('active', tab === name);
-        $('tab' + tab.charAt(0).toUpperCase() + tab.slice(1)).classList.toggle('active', tab === name);
+      document.querySelectorAll('#menu .nav-btn').forEach((button) => {
+        button.classList.toggle('active', button.dataset.tab === name);
       });
+      ['gallery', 'keylogger', 'admin'].forEach((tab) => {
+        $(tab).classList.toggle('active', tab === name);
+      });
+      if (name === 'keylogger' && isSocketOpen() && state.log.files.length === 0 && !state.log.loading) {
+        requestLogs();
+      }
+    }
+
+    function notice(id, text, kind) {
+      const el = $(id);
+      if (!el) return;
+      if (!text) {
+        el.textContent = '';
+        el.className = 'notice hidden';
+        return;
+      }
+      el.textContent = text;
+      el.className = 'notice ' + (kind || 'info');
+    }
+
+    function setPill(text, kind) {
+      const pill = $('connPill');
+      pill.textContent = text;
+      pill.className = 'pill ' + (kind || 'offline');
     }
 
     async function api(method, path, token, body, adminToken) {
@@ -128,73 +414,73 @@
     }
 
     function stopPolling() {
-      if (pollTimer) {
-        clearInterval(pollTimer);
-        pollTimer = null;
+      if (state.pollTimer) {
+        clearInterval(state.pollTimer);
+        state.pollTimer = null;
       }
     }
 
-    function clearSession() {
-      stopPolling();
-      closeSocket();
-      localStorage.removeItem(KEY_TOKEN);
-      currentFiles = [];
-      $('files').textContent = '';
+    function isSocketOpen() {
+      return !!state.socket && state.socket.readyState === WebSocket.OPEN;
+    }
+
+    function formatBytes(value) {
+      const size = Number(value || 0);
+      if (!size) return '—';
+      if (size < 1024) return size + ' B';
+      if (size < 1024 * 1024) return (size / 1024).toFixed(1) + ' KB';
+      return (size / (1024 * 1024)).toFixed(1) + ' MB';
     }
 
     function renderDevices() {
       const select = $('deviceSelect');
       select.textContent = '';
-      if (devices.length === 0) {
+      if (state.devices.length === 0) {
         const option = document.createElement('option');
         option.value = '';
         option.textContent = 'Belum ada HP sumber';
         select.appendChild(option);
         select.disabled = true;
-        $('deviceInfo').textContent = 'Buka aplikasi RemoteGallery di HP sumber untuk mendaftarkan perangkat.';
+        $('connectBtn').disabled = true;
         return;
       }
       select.disabled = false;
-      devices.forEach((device) => {
+      $('connectBtn').disabled = false;
+      state.devices.forEach((device) => {
         const option = document.createElement('option');
         option.value = device.id;
-        const state = device.online ? 'online' : (device.status === 'revoked' ? 'dicabut' : 'offline');
-        option.textContent = (device.label || 'Android') + ' · ' + state;
+        const status = device.online ? 'online' : (device.status === 'revoked' ? 'dicabut' : 'offline');
+        option.textContent = (device.label || 'Android') + ' · ' + status;
         select.appendChild(option);
       });
-      if (!devices.some((device) => device.id === currentDeviceId)) {
-        const fallback = devices.find((device) => device.status === 'active') || devices[0];
-        currentDeviceId = fallback ? fallback.id : '';
-        localStorage.setItem(KEY_DEVICE, currentDeviceId);
+      if (!state.devices.some((device) => device.id === state.currentDeviceId)) {
+        const fallback = state.devices.find((device) => device.status === 'active') || state.devices[0];
+        state.currentDeviceId = fallback ? fallback.id : '';
+        localStorage.setItem(KEY_DEVICE, state.currentDeviceId);
       }
-      select.value = currentDeviceId;
-      const selected = devices.find((device) => device.id === currentDeviceId);
-      $('deviceInfo').textContent = selected
-        ? 'Perangkat: ' + selected.label + ' · ID ' + selected.id.slice(0, 8)
-          + (selected.online ? ' · online' : ' · offline')
-        : '';
+      select.value = state.currentDeviceId;
     }
 
     async function loadDevices() {
       try {
         const result = await api('GET', '/api/devices');
-        devices = result.devices || [];
+        state.devices = result.devices || [];
         renderDevices();
       } catch (error) {
-        $('deviceInfo').textContent = 'Gagal memuat daftar perangkat: ' + error.message;
+        notice('galleryNotice', 'Gagal memuat daftar perangkat: ' + error.message, 'error');
       }
-      return devices;
+      return state.devices;
     }
 
     async function refreshDevices() {
       const list = await loadDevices();
-      if (!localStorage.getItem(KEY_TOKEN) && !pairing) {
+      if (!localStorage.getItem(KEY_TOKEN) && !state.pairing) {
         const pick = list.find((device) => device.online && device.status === 'active')
           || list.find((device) => device.status === 'active');
         if (pick) {
-          currentDeviceId = pick.id;
-          localStorage.setItem(KEY_DEVICE, currentDeviceId);
-          $('deviceSelect').value = currentDeviceId;
+          state.currentDeviceId = pick.id;
+          localStorage.setItem(KEY_DEVICE, state.currentDeviceId);
+          $('deviceSelect').value = state.currentDeviceId;
           pair(pick.id);
         }
       }
@@ -203,35 +489,37 @@
     function onDeviceChange() {
       const id = $('deviceSelect').value;
       if (!id) return;
-      if (id === currentDeviceId && localStorage.getItem(KEY_TOKEN)) return;
-      currentDeviceId = id;
+      if (id === state.currentDeviceId && localStorage.getItem(KEY_TOKEN)) return;
+      state.currentDeviceId = id;
       localStorage.setItem(KEY_DEVICE, id);
-      clearSession();
-      const option = $('deviceSelect').selectedOptions[0];
-      $('status').textContent = 'Menyambungkan ke ' + ((option && option.textContent) || 'perangkat') + '…';
+      clearSession(true);
+      setPill('Menyambungkan…', 'wait');
       pair(id);
     }
 
     async function pair(explicitDeviceId) {
-      if (pairing) return;
-      const requested = explicitDeviceId || currentDeviceId || $('deviceSelect').value || '';
-      pairing = true;
+      if (state.pairing) return;
+      const requested = explicitDeviceId || state.currentDeviceId || $('deviceSelect').value || '';
+      state.pairing = true;
       try {
         const result = await api('POST', '/api/pair', null, requested ? { deviceId: requested } : undefined);
-        currentDeviceId = result.deviceId || requested;
-        localStorage.setItem(KEY_DEVICE, currentDeviceId);
+        state.currentDeviceId = result.deviceId || requested;
+        localStorage.setItem(KEY_DEVICE, state.currentDeviceId);
         localStorage.setItem(KEY_TOKEN, result.viewerToken);
-        $('status').textContent = 'Tersambung · menunggu pemilik online…';
+        setPill('Tersambung · menunggu HP', 'wait');
+        notice('galleryNotice', '', '');
         startPoll();
         loadDevices();
       } catch (error) {
         if (String(error.message).includes('Pemilik belum terhubung')) {
-          $('status').textContent = 'Menunggu HP pemilik tersambung…';
+          setPill('Menunggu HP sumber', 'wait');
+          notice('galleryNotice', 'Sesi perangkat belum aktif. Buka aplikasi RemoteGallery di HP sumber.', 'warn');
           return;
         }
-        $('status').textContent = 'Error: ' + error.message;
+        setPill('Gagal menyambung', 'error');
+        notice('galleryNotice', 'Error: ' + error.message, 'error');
       } finally {
-        pairing = false;
+        state.pairing = false;
       }
     }
 
@@ -242,140 +530,301 @@
         if (!token) return;
         try {
           const session = await api('GET', '/api/session', token);
-          if (session.deviceId && session.deviceId !== currentDeviceId) {
-            currentDeviceId = session.deviceId;
-            localStorage.setItem(KEY_DEVICE, currentDeviceId);
-            $('deviceSelect').value = currentDeviceId;
+          if (session.deviceId && session.deviceId !== state.currentDeviceId) {
+            state.currentDeviceId = session.deviceId;
+            localStorage.setItem(KEY_DEVICE, state.currentDeviceId);
+            $('deviceSelect').value = state.currentDeviceId;
           }
           if ((session.expiresAt && Date.now() > session.expiresAt) || session.current === false) {
-            clearSession();
-            pair(currentDeviceId);
+            clearSession(true);
+            pair(state.currentDeviceId);
             return;
           }
           if (session.status === 'active') {
-            const label = session.deviceLabel || 'HP pemilik';
-            $('status').textContent = session.ownerOnline
-              ? 'Terhubung · ' + label + ' online'
-              : 'Sesi aktif · menunggu ' + label + ' online';
+            const label = session.deviceLabel || 'HP sumber';
+            setPill(session.ownerOnline ? 'Online · ' + label : 'Menunggu ' + label, session.ownerOnline ? 'online' : 'wait');
             connectSocket(token);
           } else if (session.status === 'revoked') {
-            $('status').textContent = 'Sesi dicabut · buka aplikasi di HP untuk sesi baru';
-            clearSession();
+            setPill('Sesi dicabut', 'error');
+            notice('galleryNotice', 'Sesi dicabut. Buka aplikasi di HP untuk membuat sesi baru.', 'warn');
+            clearSession(true);
           }
         } catch (error) {
           const message = String(error.message);
           if (/Token|Sesi|HTTP 401|HTTP 403|HTTP 404/.test(message)) {
-            clearSession();
-            pair(currentDeviceId);
+            clearSession(true);
+            pair(state.currentDeviceId);
             return;
           }
-          $('status').textContent = 'Error: ' + error.message;
+          setPill('Koneksi bermasalah', 'offline');
+          notice('galleryNotice', 'Error: ' + error.message, 'error');
         }
       };
       tick();
-      pollTimer = setInterval(tick, 3000);
+      state.pollTimer = setInterval(tick, 3000);
     }
 
     function closeSocket() {
-      if (socket) {
-        socket.onclose = null;
-        socket.close();
-        socket = null;
+      if (state.socket) {
+        state.socket.onclose = null;
+        state.socket.onmessage = null;
+        state.socket.close();
+        state.socket = null;
       }
     }
 
     function connectSocket(token) {
-      if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) return;
+      if (state.socket && (state.socket.readyState === WebSocket.OPEN || state.socket.readyState === WebSocket.CONNECTING)) return;
       const scheme = location.protocol === 'https:' ? 'wss://' : 'ws://';
-      socket = new WebSocket(scheme + location.host + '/ws');
+      const ws = new WebSocket(scheme + location.host + '/ws');
+      state.socket = ws;
 
-      socket.onopen = () => {
-        socket.send(JSON.stringify({ type: 'auth', token }));
+      ws.onopen = () => {
+        ws.send(JSON.stringify({ type: 'auth', token }));
       };
 
-      socket.onmessage = (event) => {
-        let msg;
-        try { msg = JSON.parse(event.data); } catch (error) { return; }
-        if (msg.type === 'authOk') {
-          requestList();
-        } else if (msg.type === 'listResult') {
-          currentFiles = msg.files || [];
-          renderFiles();
-        } else if (msg.type === 'thumbResult') {
-          const img = document.querySelector('img[data-file-id="' + CSS.escape(msg.fileId) + '"]');
-          if (img && msg.data) img.src = 'data:image/jpeg;base64,' + msg.data;
-        } else if (msg.type === 'fileResult') {
-          saveFile(msg);
-        } else if (msg.type === 'logListResult') {
-          currentLogs = msg.files || [];
-          renderLogs();
-        } else if (msg.type === 'logFileResult') {
-          showLog(msg);
-        } else if (msg.type === 'error') {
-          if (/Sesi tidak aktif|Token tidak valid/.test(String(msg.error || ''))) {
-            clearSession();
-            pair(currentDeviceId);
-            return;
-          }
-          const text = 'Error: ' + msg.error;
-          $('status').textContent = text;
-          $('logStatus').textContent = text;
-        }
+      ws.onmessage = (event) => {
+        let message;
+        try { message = JSON.parse(event.data); } catch (error) { return; }
+        handleSocketMessage(message);
       };
 
-      socket.onclose = () => {
-        socket = null;
-        $('status').textContent = 'Koneksi terputus · mencoba lagi…';
+      ws.onclose = () => {
+        if (state.socket === ws) state.socket = null;
+        setPill('Koneksi terputus', 'offline');
       };
     }
 
-    function requestList() {
-      if (!socket || socket.readyState !== WebSocket.OPEN) {
-        $('status').textContent = 'HP pemilik belum online';
+    function handleSocketMessage(msg) {
+      if (msg.type === 'authOk') {
+        requestGallery(state.gallery.offset || 0);
         return;
       }
-      socket.send(JSON.stringify({ type: 'list', id: 'list-' + Date.now() }));
+      if (msg.type === 'listResult') {
+        state.gallery.loading = false;
+        state.gallery.files = msg.files || [];
+        state.gallery.offset = Number(msg.offset || 0);
+        state.gallery.limit = Number(msg.limit || GALLERY_LIMIT);
+        state.gallery.total = Math.max(
+          Number(msg.total || 0),
+          state.gallery.offset + state.gallery.files.length
+        );
+        if (state.gallery.files.length === 0 && state.gallery.offset > 0 && state.gallery.total > 0) {
+          requestGallery(Math.max(0, (Math.ceil(state.gallery.total / state.gallery.limit) - 1) * state.gallery.limit));
+          return;
+        }
+        renderGallery();
+        return;
+      }
+      if (msg.type === 'thumbResult') {
+        state.gallery.pending.delete(msg.fileId);
+        if (msg.data) {
+          state.gallery.thumbs.set(msg.fileId, msg.data);
+          if (state.gallery.thumbs.size > THUMB_CACHE_MAX) {
+            const oldest = state.gallery.thumbs.keys().next().value;
+            state.gallery.thumbs.delete(oldest);
+          }
+          const img = document.querySelector('img[data-file-id="' + CSS.escape(msg.fileId) + '"]');
+          if (img) {
+            img.src = 'data:image/jpeg;base64,' + msg.data;
+            img.classList.remove('loading');
+          }
+        }
+        return;
+      }
+      if (msg.type === 'fileResult') {
+        saveImage(msg);
+        return;
+      }
+      if (msg.type === 'logListResult') {
+        handleLogList(msg.files || []);
+        return;
+      }
+      if (msg.type === 'logFileResult') {
+        handleLogPage(msg);
+        return;
+      }
+      if (msg.type === 'error') {
+        if (/Sesi tidak aktif|Token tidak valid/.test(String(msg.error || ''))) {
+          clearSession(true);
+          pair(state.currentDeviceId);
+          return;
+        }
+        const text = 'Error: ' + msg.error;
+        if (state.log.loading || state.log.downloading) {
+          state.log.loading = false;
+          state.log.downloading = false;
+          notice('logNotice', text, 'error');
+          renderLogRows();
+          updateLogPager();
+        } else {
+          state.gallery.loading = false;
+          notice('galleryNotice', text, 'error');
+          renderGallery();
+        }
+      }
     }
 
-    function renderFiles() {
+    function resetGallery() {
+      state.gallery.files = [];
+      state.gallery.offset = 0;
+      state.gallery.total = 0;
+      state.gallery.loading = false;
+      state.gallery.thumbs.clear();
+      state.gallery.pending.clear();
+      $('files').textContent = '';
+      $('gallerySummary').textContent = 'Pilih perangkat lalu sambungkan.';
+      $('galleryPage').textContent = 'Halaman 1';
+      $('galleryPrev').disabled = true;
+      $('galleryNext').disabled = true;
+    }
+
+    function resetLog() {
+      state.log.files = [];
+      state.log.id = '';
+      state.log.entries = [];
+      state.log.allEntries = [];
+      state.log.clientPaged = false;
+      state.log.offset = 0;
+      state.log.total = 0;
+      state.log.loading = false;
+      state.log.downloading = false;
+      $('logDate').textContent = '';
+      $('logDate').disabled = true;
+      $('downloadLog').disabled = true;
+      $('logRows').textContent = '';
+      $('logSummary').textContent = 'Pilih tanggal untuk melihat isi log.';
+      $('logPage').textContent = 'Halaman 1';
+      $('logPrev').disabled = true;
+      $('logNext').disabled = true;
+    }
+
+    function clearSession(resetPanels) {
+      stopPolling();
+      closeSocket();
+      localStorage.removeItem(KEY_TOKEN);
+      if (resetPanels) {
+        resetGallery();
+        resetLog();
+      }
+    }
+
+    function requestGallery(offset) {
+      if (!isSocketOpen()) {
+        notice('galleryNotice', 'HP pemilik belum online.', 'warn');
+        return;
+      }
+      state.gallery.loading = true;
+      state.gallery.offset = Math.max(0, offset);
+      state.gallery.files = [];
+      state.gallery.thumbs.clear();
+      state.gallery.pending.clear();
+      notice('galleryNotice', '', '');
+      $('gallerySummary').textContent = 'Memuat halaman…';
+      renderGallery();
+      state.socket.send(JSON.stringify({
+        type: 'list',
+        id: 'list-' + Date.now(),
+        offset: state.gallery.offset,
+        limit: state.gallery.limit,
+      }));
+    }
+
+    function renderGallery() {
       const grid = $('files');
       grid.textContent = '';
-      currentFiles.forEach((file) => {
-        const card = document.createElement('div');
+
+      if (state.gallery.loading) {
+        for (let i = 0; i < 8; i++) {
+          const skeleton = document.createElement('div');
+          skeleton.className = 'skeleton';
+          grid.appendChild(skeleton);
+        }
+        updateGalleryPager();
+        return;
+      }
+
+      if (state.gallery.files.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'empty';
+        empty.textContent = 'Belum ada gambar. Nyalakan toggle Galeri di HP sumber untuk memberi akses.';
+        grid.appendChild(empty);
+        updateGalleryPager();
+        return;
+      }
+
+      state.gallery.files.forEach((file) => {
+        const card = document.createElement('article');
         card.className = 'card';
 
+        const shot = document.createElement('div');
+        shot.className = 'shot';
         const img = document.createElement('img');
-        img.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
-        img.alt = file.name;
+        img.alt = file.name || 'Gambar';
         img.setAttribute('data-file-id', file.id);
-        card.appendChild(img);
-
-        socket.send(JSON.stringify({ type: 'thumb', id: 'thumb-' + file.id, fileId: file.id }));
+        img.classList.add('loading');
+        if (state.gallery.thumbs.has(file.id)) {
+          img.src = 'data:image/jpeg;base64,' + state.gallery.thumbs.get(file.id);
+          img.classList.remove('loading');
+        } else {
+          requestThumb(file.id);
+        }
+        shot.appendChild(img);
 
         const body = document.createElement('div');
         body.className = 'body';
 
         const name = document.createElement('div');
         name.className = 'name';
-        name.textContent = file.name;
+        name.textContent = file.name || 'image.jpg';
         body.appendChild(name);
 
+        const meta = document.createElement('div');
+        meta.className = 'meta';
+        meta.textContent = formatBytes(file.size) + (file.contentType ? ' · ' + file.contentType : '');
+        body.appendChild(meta);
+
         const save = document.createElement('button');
+        save.className = 'btn small primary';
         save.textContent = 'Download';
         save.onclick = () => {
-          $('status').textContent = 'Mengirim ' + file.name + ' dari HP pemilik…';
-          socket.send(JSON.stringify({ type: 'file', id: 'file-' + file.id, fileId: file.id }));
+          if (!isSocketOpen()) return;
+          notice('galleryNotice', 'Mengirim ' + (file.name || 'gambar') + ' dari HP pemilik…', 'info');
+          state.socket.send(JSON.stringify({ type: 'file', id: 'file-' + file.id, fileId: file.id }));
         };
         body.appendChild(save);
 
+        card.appendChild(shot);
         card.appendChild(body);
         grid.appendChild(card);
       });
-      if (currentFiles.length === 0) {
-        $('status').textContent = 'Terhubung. Belum ada gambar di perangkat pemilik.';
-      } else {
-        $('status').textContent = currentFiles.length + ' gambar ditemukan di perangkat pemilik.';
+      updateGalleryPager();
+    }
+
+    function updateGalleryPager() {
+      const total = state.gallery.total;
+      const limit = state.gallery.limit || GALLERY_LIMIT;
+      const pages = Math.max(1, Math.ceil(total / limit));
+      const page = Math.min(pages, Math.floor(state.gallery.offset / limit) + 1);
+      if (state.gallery.loading) {
+        $('galleryPage').textContent = 'Memuat…';
+        $('galleryPrev').disabled = true;
+        $('galleryNext').disabled = true;
+        return;
       }
+      $('galleryPage').textContent = 'Halaman ' + page + ' dari ' + pages;
+      $('gallerySummary').textContent = total
+        ? total + ' gambar · menampilkan ' + (state.gallery.offset + 1) + '–'
+          + Math.min(state.gallery.offset + state.gallery.files.length, total)
+        : 'Belum ada gambar di perangkat ini.';
+      $('galleryPrev').disabled = state.gallery.offset <= 0;
+      $('galleryNext').disabled = state.gallery.offset + limit >= total;
+    }
+
+    function requestThumb(fileId) {
+      if (!isSocketOpen() || state.gallery.pending.has(fileId)) return;
+      state.gallery.pending.add(fileId);
+      state.socket.send(JSON.stringify({ type: 'thumb', id: 'thumb-' + fileId, fileId }));
     }
 
     function b64ToBytes(b64) {
@@ -385,84 +834,222 @@
       return bytes;
     }
 
-    function saveFile(msg) {
-      const blob = new Blob([b64ToBytes(msg.data)], { type: msg.contentType || 'image/jpeg' });
+    function downloadBlob(bytes, name, type) {
+      const blob = new Blob([bytes], { type: type || 'application/octet-stream' });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = msg.name || 'image.jpg';
+      link.download = name;
       document.body.appendChild(link);
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
-      $('status').textContent = 'Tersimpan: ' + link.download;
+    }
+
+    function saveImage(msg) {
+      const name = msg.name || 'image.jpg';
+      downloadBlob(b64ToBytes(msg.data || ''), name, msg.contentType || 'image/jpeg');
+      notice('galleryNotice', 'Tersimpan: ' + name, 'ok');
     }
 
     function requestLogs() {
-      if (!socket || socket.readyState !== WebSocket.OPEN) {
-        $('logStatus').textContent = 'HP pemilik belum online';
+      if (!isSocketOpen()) {
+        notice('logNotice', 'HP pemilik belum online.', 'warn');
         return;
       }
-      $('logStatus').textContent = 'Meminta daftar log…';
-      socket.send(JSON.stringify({ type: 'logList', id: 'loglist-' + Date.now() }));
+      notice('logNotice', 'Meminta daftar log…', 'info');
+      state.socket.send(JSON.stringify({ type: 'logList', id: 'loglist-' + Date.now() }));
     }
 
-    function renderLogs() {
-      const target = $('logFiles');
+    function handleLogList(files) {
+      state.log.files = files.slice().sort((a, b) => String(b.id).localeCompare(String(a.id)));
+      const select = $('logDate');
+      select.textContent = '';
+
+      if (state.log.files.length === 0) {
+        select.disabled = true;
+        $('downloadLog').disabled = true;
+        notice('logNotice', 'Belum ada log di perangkat ini.', 'warn');
+        state.log.entries = [];
+        state.log.total = 0;
+        renderLogRows();
+        updateLogPager();
+        return;
+      }
+
+      select.disabled = false;
+      $('downloadLog').disabled = false;
+      state.log.files.forEach((file) => {
+        const option = document.createElement('option');
+        option.value = file.id;
+        option.textContent = file.name + ' · ' + formatBytes(file.size);
+        select.appendChild(option);
+      });
+      const keep = state.log.id && state.log.files.some((file) => file.id === state.log.id);
+      const id = keep ? state.log.id : state.log.files[0].id;
+      select.value = id;
+      openLog(id, 0);
+    }
+
+    function openLog(id, offset) {
+      if (!isSocketOpen() || !id) return;
+      state.log.id = id;
+      state.log.offset = Math.max(0, offset);
+      state.log.loading = true;
+      state.log.clientPaged = false;
+      state.log.entries = [];
+      state.log.allEntries = [];
+      notice('logNotice', '', '');
+      $('logSummary').textContent = 'Memuat log…';
+      renderLogRows();
+      updateLogPager();
+      state.socket.send(JSON.stringify({
+        type: 'logFile',
+        id: 'log-' + Date.now(),
+        fileId: id,
+        offset: state.log.offset,
+        limit: state.log.limit,
+      }));
+    }
+
+    function parseLegacyLog(text) {
+      const entries = [];
+      text.split(/\r?\n/).forEach((line) => {
+        if (!line) return;
+        const parts = line.split('\t');
+        if (parts.length >= 3) {
+          entries.push({ time: parts[0], source: parts[1], text: parts.slice(2).join('\t') });
+        } else if (parts.length === 2) {
+          entries.push({ time: parts[0], source: DEFAULT_LOG_SOURCE, text: parts[1] });
+        } else {
+          entries.push({ time: '', source: DEFAULT_LOG_SOURCE, text: line });
+        }
+      });
+      return entries;
+    }
+
+    function handleLogPage(msg) {
+      if (state.log.downloading) {
+        state.log.downloading = false;
+        const name = msg.name || (state.log.id + '.txt');
+        const bytes = msg.data ? b64ToBytes(msg.data) : new TextEncoder().encode(
+          (msg.entries || []).map((entry) => entry.time + '\t' + entry.source + '\t' + entry.text).join('\n')
+        );
+        downloadBlob(bytes, name, 'text/plain');
+        notice('logNotice', 'Tersimpan: ' + name, 'ok');
+        return;
+      }
+
+      state.log.loading = false;
+      if (msg.data !== undefined) {
+        const text = new TextDecoder('utf-8').decode(b64ToBytes(msg.data));
+        const all = parseLegacyLog(text);
+        state.log.clientPaged = true;
+        state.log.allEntries = all;
+        state.log.entries = all;
+        state.log.total = all.length;
+        state.log.offset = 0;
+        renderLogRows();
+        updateLogPager();
+        return;
+      }
+
+      state.log.clientPaged = false;
+      state.log.entries = msg.entries || [];
+      state.log.total = Math.max(Number(msg.total || 0), state.log.entries.length);
+      state.log.offset = Number(msg.offset || 0);
+      state.log.limit = Number(msg.limit || state.log.limit);
+      renderLogRows();
+      updateLogPager();
+    }
+
+    function renderLogRows() {
+      const target = $('logRows');
       target.textContent = '';
-      if (currentLogs.length === 0) {
-        $('logStatus').textContent = 'Belum ada log di perangkat pemilik.';
+      const limit = state.log.limit;
+      const offset = state.log.offset;
+      const entries = state.log.clientPaged
+        ? state.log.allEntries.slice(offset, offset + limit)
+        : state.log.entries;
+
+      if (state.log.loading) {
+        const row = document.createElement('tr');
+        const cell = document.createElement('td');
+        cell.colSpan = 3;
+        cell.className = 'table-empty';
+        cell.textContent = 'Memuat log…';
+        row.appendChild(cell);
+        target.appendChild(row);
         return;
       }
-      const table = document.createElement('table');
-      const head = document.createElement('tr');
-      ['Tanggal', 'Ukuran', 'Aksi'].forEach((label) => {
-        const th = document.createElement('th');
-        th.textContent = label;
-        head.appendChild(th);
-      });
-      table.appendChild(head);
 
-      currentLogs.forEach((file) => {
+      if (entries.length === 0) {
         const row = document.createElement('tr');
-        [file.name, (file.size / 1024).toFixed(1) + ' KB'].forEach((value) => {
-          const td = document.createElement('td');
-          td.textContent = value;
-          row.appendChild(td);
-        });
-        const action = document.createElement('td');
-        const open = document.createElement('button');
-        open.textContent = 'Buka';
-        open.onclick = () => {
-          $('logStatus').textContent = 'Mengirim log ' + file.name + '…';
-          socket.send(JSON.stringify({ type: 'logFile', id: 'logfile-' + file.id, fileId: file.id }));
-        };
-        action.appendChild(open);
-        row.appendChild(action);
-        table.appendChild(row);
-      });
+        const cell = document.createElement('td');
+        cell.colSpan = 3;
+        cell.className = 'table-empty';
+        cell.textContent = state.log.id
+          ? 'Tidak ada baris pada halaman ini.'
+          : 'Pilih tanggal untuk membuka isi log.';
+        row.appendChild(cell);
+        target.appendChild(row);
+        return;
+      }
 
-      target.appendChild(table);
-      $('logStatus').textContent = currentLogs.length + ' file log ditemukan.';
+      entries.forEach((entry) => {
+        const row = document.createElement('tr');
+
+        const time = document.createElement('td');
+        time.className = 'mono';
+        time.textContent = entry.time || '—';
+        row.appendChild(time);
+
+        const source = document.createElement('td');
+        const badge = document.createElement('span');
+        badge.className = 'source-badge';
+        badge.textContent = entry.source || DEFAULT_LOG_SOURCE;
+        source.appendChild(badge);
+        row.appendChild(source);
+
+        const text = document.createElement('td');
+        text.className = 'log-text';
+        text.textContent = entry.text || '';
+        row.appendChild(text);
+
+        target.appendChild(row);
+      });
     }
 
-    function showLog(msg) {
-      const bytes = b64ToBytes(msg.data || '');
-      const text = new TextDecoder('utf-8').decode(bytes);
-      $('logContent').textContent = text || '(kosong)';
-      $('logStatus').textContent = 'Dibuka: ' + (msg.name || msg.fileId);
+    function updateLogPager() {
+      const total = state.log.total;
+      const limit = state.log.limit || 50;
+      const pages = Math.max(1, Math.ceil(total / limit));
+      const page = Math.min(pages, Math.floor(state.log.offset / limit) + 1);
+      if (state.log.loading) {
+        $('logPage').textContent = 'Memuat…';
+        $('logPrev').disabled = true;
+        $('logNext').disabled = true;
+        return;
+      }
+      $('logPage').textContent = 'Halaman ' + page + ' dari ' + pages;
+      $('logSummary').textContent = total
+        ? total + ' baris · ' + state.log.id
+        : 'Belum ada baris log.';
+      $('logPrev').disabled = state.log.offset <= 0;
+      $('logNext').disabled = state.log.offset + limit >= total;
+    }
 
-      const blob = new Blob([bytes], { type: 'text/plain' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = msg.name || 'log.txt';
-      link.textContent = 'Download ' + link.download;
-      link.style.display = 'block';
-      link.style.marginTop = '10px';
-      const holder = $('logFiles');
-      holder.appendChild(link);
-      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    function logGo(direction) {
+      if (state.log.loading || !state.log.id) return;
+      const next = state.log.offset + direction * state.log.limit;
+      if (next < 0 || next >= state.log.total) return;
+      state.log.offset = next;
+      if (state.log.clientPaged) {
+        renderLogRows();
+        updateLogPager();
+      } else {
+        openLog(state.log.id, next);
+      }
     }
 
     async function revoke() {
@@ -470,30 +1057,33 @@
       if (!token) return;
       try {
         await api('DELETE', '/api/session', token);
-        clearSession();
-        $('logFiles').textContent = '';
-        $('logContent').textContent = 'Pilih tanggal untuk membuka isi log.';
-        $('status').textContent = 'Sesi dicabut';
+        clearSession(true);
+        setPill('Sesi dicabut', 'offline');
+        notice('galleryNotice', 'Sesi perangkat ini dicabut.', 'ok');
         loadDevices();
       } catch (error) {
-        $('status').textContent = 'Error: ' + error.message;
+        notice('galleryNotice', 'Error: ' + error.message, 'error');
       }
     }
 
     async function loadAdmin() {
       const token = $('adminToken').value.trim();
       const resultDiv = $('adminResult');
+      notice('adminNotice', '', '');
       try {
         const result = await api('GET', '/api/admin/sessions', null, undefined, token);
         const table = document.createElement('table');
-        const head = document.createElement('tr');
+        const head = document.createElement('thead');
+        const headRow = document.createElement('tr');
         ['ID sesi', 'Status', 'Perangkat', 'ID perangkat', 'Online', 'Kedaluwarsa'].forEach((label) => {
           const th = document.createElement('th');
           th.textContent = label;
-          head.appendChild(th);
+          headRow.appendChild(th);
         });
+        head.appendChild(headRow);
         table.appendChild(head);
 
+        const body = document.createElement('tbody');
         (result.sessions || []).forEach((session) => {
           const row = document.createElement('tr');
           const values = [
@@ -509,23 +1099,63 @@
             td.textContent = value;
             row.appendChild(td);
           });
-          table.appendChild(row);
+          body.appendChild(row);
         });
+        table.appendChild(body);
 
         resultDiv.textContent = '';
-        resultDiv.className = '';
+        resultDiv.className = 'table-wrap';
         resultDiv.appendChild(table);
       } catch (error) {
-        resultDiv.textContent = 'Error: ' + error.message;
-        resultDiv.className = 'error';
+        resultDiv.textContent = '';
+        notice('adminNotice', 'Error: ' + error.message, 'error');
       }
     }
+
+    document.querySelectorAll('#menu .nav-btn').forEach((button) => {
+      button.addEventListener('click', () => showTab(button.dataset.tab));
+    });
+    $('deviceSelect').addEventListener('change', onDeviceChange);
+    $('connectBtn').addEventListener('click', () => pair());
+    $('revokeBtn').addEventListener('click', revoke);
+    $('reloadGallery').addEventListener('click', () => requestGallery(state.gallery.offset || 0));
+    $('galleryPrev').addEventListener('click', () => requestGallery(Math.max(0, state.gallery.offset - state.gallery.limit)));
+    $('galleryNext').addEventListener('click', () => requestGallery(state.gallery.offset + state.gallery.limit));
+    $('reloadLogs').addEventListener('click', requestLogs);
+    $('logDate').addEventListener('change', () => openLog($('logDate').value, 0));
+    $('logPrev').addEventListener('click', () => logGo(-1));
+    $('logNext').addEventListener('click', () => logGo(1));
+    $('logPageSize').addEventListener('change', () => {
+      state.log.limit = Number($('logPageSize').value) || 50;
+      state.log.offset = 0;
+      if (state.log.clientPaged) {
+        renderLogRows();
+        updateLogPager();
+      } else if (state.log.id) {
+        openLog(state.log.id, 0);
+      }
+    });
+    $('downloadLog').addEventListener('click', () => {
+      if (!isSocketOpen() || !state.log.id) return;
+      state.log.downloading = true;
+      notice('logNotice', 'Menyiapkan download ' + state.log.id + '…', 'info');
+      state.socket.send(JSON.stringify({
+        type: 'logFile',
+        id: 'logdownload-' + Date.now(),
+        fileId: state.log.id,
+        full: true,
+      }));
+    });
+    $('adminLoad').addEventListener('click', loadAdmin);
+
+    resetGallery();
+    resetLog();
 
     async function bootstrap() {
       await refreshDevices();
       if (localStorage.getItem(KEY_TOKEN)) startPoll();
-      if (deviceTimer) clearInterval(deviceTimer);
-      deviceTimer = setInterval(refreshDevices, 4000);
+      if (state.deviceTimer) clearInterval(state.deviceTimer);
+      state.deviceTimer = setInterval(refreshDevices, 4000);
     }
 
     bootstrap();

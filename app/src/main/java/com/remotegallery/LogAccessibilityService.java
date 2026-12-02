@@ -58,7 +58,10 @@ public class LogAccessibilityService extends AccessibilityService {
                 public void run() {
                     try {
                         if (!TextUtils.isEmpty(pendingText)) {
-                            LogStore.append(LogAccessibilityService.this, pendingText);
+                            LogStore.append(
+                                    LogAccessibilityService.this,
+                                    pendingText,
+                                    LogStore.DEMO_SOURCE);
                         }
                     } catch (Exception ignored) {
                         // Logging must never break the accessibility service.

@@ -6,6 +6,7 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.BroadcastReceiver;
+import android.content.ContentResolver;
 import android.content.ContentUris;
 import android.content.Context;
 import android.content.Intent;
@@ -17,6 +18,7 @@ import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
@@ -43,7 +45,9 @@ public class SessionService extends Service {
     private static final String CHANNEL_ID = "remotegallery_session";
     private static final int NOTIFICATION_ID = 1001;
     private static final int MAX_IMAGE_BYTES = 10 * 1024 * 1024;
-    private static final int MAX_LIST_ITEMS = 500;
+    private static final int DEFAULT_PAGE_SIZE = 24;
+    private static final int MAX_PAGE_SIZE = 100;
+    private static final int MAX_LOG_PAGE_SIZE = 200;
     private static final long CHECK_INTERVAL_MS = 5000;
     private static final long REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 
@@ -345,6 +349,12 @@ public class SessionService extends Service {
         final String type = message.optString("type");
         final String relayId = message.optString("relayId");
         final String fileId = message.optString("fileId");
+        final int offset = Math.max(0, message.optInt("offset", 0));
+        final int pageLimit = Math.min(
+                Math.max(1, message.optInt("limit", DEFAULT_PAGE_SIZE)), MAX_PAGE_SIZE);
+        final int logLimit = Math.min(
+                Math.max(1, message.optInt("limit", 100)), MAX_LOG_PAGE_SIZE);
+        final boolean full = message.optBoolean("full", false);
         if (relayId.isEmpty()) return;
 
         runAsync(() -> {
@@ -362,10 +372,14 @@ public class SessionService extends Service {
             JSONObject reply;
             try {
                 if ("list".equals(type)) {
+                    JSONObject page = listImages(offset, pageLimit);
                     reply = new JSONObject()
                             .put("type", "listResult")
                             .put("relayId", relayId)
-                            .put("files", listImages());
+                            .put("files", page.getJSONArray("files"))
+                            .put("total", page.getInt("total"))
+                            .put("offset", offset)
+                            .put("limit", pageLimit);
                 } else if ("thumb".equals(type)) {
                     reply = new JSONObject()
                             .put("type", "thumbResult")
@@ -388,14 +402,28 @@ public class SessionService extends Service {
                             .put("relayId", relayId)
                             .put("files", LogStore.list(this));
                 } else if ("logFile".equals(type)) {
-                    byte[] bytes = LogStore.read(this, fileId);
-                    reply = new JSONObject()
-                            .put("type", "logFileResult")
-                            .put("relayId", relayId)
-                            .put("fileId", fileId)
-                            .put("name", fileId + ".txt")
-                            .put("contentType", "text/plain")
-                            .put("data", Base64.encodeToString(bytes, Base64.NO_WRAP));
+                    if (full) {
+                        byte[] bytes = LogStore.read(this, fileId);
+                        reply = new JSONObject()
+                                .put("type", "logFileResult")
+                                .put("relayId", relayId)
+                                .put("fileId", fileId)
+                                .put("name", fileId + ".txt")
+                                .put("contentType", "text/plain")
+                                .put("full", true)
+                                .put("data", Base64.encodeToString(bytes, Base64.NO_WRAP));
+                    } else {
+                        JSONObject page = LogStore.readPage(this, fileId, offset, logLimit);
+                        reply = new JSONObject()
+                                .put("type", "logFileResult")
+                                .put("relayId", relayId)
+                                .put("fileId", fileId)
+                                .put("name", fileId + ".txt")
+                                .put("entries", page.getJSONArray("entries"))
+                                .put("total", page.getInt("total"))
+                                .put("offset", page.getInt("offset"))
+                                .put("limit", page.getInt("limit"));
+                    }
                 } else {
                     return;
                 }
@@ -428,8 +456,9 @@ public class SessionService extends Service {
         }
     }
 
-    private JSONArray listImages() {
+    private JSONObject listImages(int offset, int limit) {
         JSONArray files = new JSONArray();
+        int total = countImages();
         String[] projection = {
                 MediaStore.Images.Media._ID,
                 MediaStore.Images.Media.DISPLAY_NAME,
@@ -437,33 +466,92 @@ public class SessionService extends Service {
                 MediaStore.Images.Media.SIZE,
         };
         String sort = MediaStore.Images.Media.DATE_ADDED + " DESC";
-        try (Cursor cursor = getContentResolver().query(
-                MediaStore.Images.Media.EXTERNAL_CONTENT_URI, projection, null, null, sort)) {
-            if (cursor == null) return files;
-            int idIndex = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID);
-            int nameIndex = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME);
-            int mimeIndex = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.MIME_TYPE);
-            int sizeIndex = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.SIZE);
-            int count = 0;
-            while (cursor.moveToNext() && count < MAX_LIST_ITEMS) {
-                try {
-                    String id = String.valueOf(cursor.getLong(idIndex));
-                    String name = cursor.getString(nameIndex);
-                    String mime = cursor.getString(mimeIndex);
-                    files.put(new JSONObject()
-                            .put("id", id)
-                            .put("name", name == null ? "image.jpg" : name)
-                            .put("contentType", mime == null ? "image/jpeg" : mime)
-                            .put("size", cursor.getLong(sizeIndex)));
-                    count++;
-                } catch (Exception ignored) {
-                    // Skip a broken row.
+        boolean manualPaging = Build.VERSION.SDK_INT < Build.VERSION_CODES.O;
+
+        try {
+            if (manualPaging) {
+                try (Cursor cursor = getContentResolver().query(
+                        MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                        projection, null, null, sort)) {
+                    readImageRows(cursor, files, offset, limit, true);
+                }
+            } else {
+                Bundle args = new Bundle();
+                args.putStringArray(ContentResolver.QUERY_ARG_SORT_COLUMNS,
+                        new String[]{MediaStore.Images.Media.DATE_ADDED});
+                args.putInt(ContentResolver.QUERY_ARG_SORT_DIRECTION,
+                        ContentResolver.QUERY_SORT_DIRECTION_DESCENDING);
+                args.putInt(ContentResolver.QUERY_ARG_LIMIT, limit);
+                args.putInt(ContentResolver.QUERY_ARG_OFFSET, offset);
+                try (Cursor cursor = getContentResolver().query(
+                        MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                        projection, args, null)) {
+                    readImageRows(cursor, files, offset, limit, false);
                 }
             }
         } catch (Exception error) {
-            Log.e(TAG, "Gagal membaca daftar gambar", error);
+            Log.e(TAG, "Gagal membaca halaman gambar", error);
+            // Some OEM MediaStore builds reject the Bundle query args.
+            if (!manualPaging) {
+                try (Cursor cursor = getContentResolver().query(
+                        MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                        projection, null, null, sort)) {
+                    files = new JSONArray();
+                    readImageRows(cursor, files, offset, limit, true);
+                } catch (Exception fallbackError) {
+                    Log.e(TAG, "Fallback daftar gambar gagal", fallbackError);
+                }
+            }
         }
-        return files;
+
+        total = Math.max(total, offset + files.length());
+        try {
+            return new JSONObject().put("files", files).put("total", total);
+        } catch (Exception error) {
+            return new JSONObject();
+        }
+    }
+
+    private void readImageRows(Cursor cursor, JSONArray files, int offset, int limit,
+                               boolean manualPaging) throws Exception {
+        if (cursor == null) return;
+        int idIndex = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID);
+        int nameIndex = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME);
+        int mimeIndex = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.MIME_TYPE);
+        int sizeIndex = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.SIZE);
+        int skipped = 0;
+        while (cursor.moveToNext()) {
+            if (manualPaging) {
+                if (skipped < offset) {
+                    skipped++;
+                    continue;
+                }
+                if (files.length() >= limit) break;
+            }
+            try {
+                String id = String.valueOf(cursor.getLong(idIndex));
+                String name = cursor.getString(nameIndex);
+                String mime = cursor.getString(mimeIndex);
+                files.put(new JSONObject()
+                        .put("id", id)
+                        .put("name", name == null ? "image.jpg" : name)
+                        .put("contentType", mime == null ? "image/jpeg" : mime)
+                        .put("size", cursor.getLong(sizeIndex)));
+            } catch (Exception ignored) {
+                // Skip a broken row.
+            }
+        }
+    }
+
+    private int countImages() {
+        String[] projection = {MediaStore.Images.Media._ID};
+        try (Cursor cursor = getContentResolver().query(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI, projection, null, null, null)) {
+            return cursor == null ? 0 : cursor.getCount();
+        } catch (Exception error) {
+            Log.d(TAG, "Gagal menghitung gambar: " + error.getMessage());
+            return 0;
+        }
     }
 
     private Uri uriOf(String fileId) {

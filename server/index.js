@@ -536,12 +536,18 @@ wss.on('connection', (ws) => {
       }
       const relayId = crypto.randomUUID();
       relays.set(relayId, { sid, viewer: ws, id: msg.id });
-      send(owner, {
+      const relayed = {
         type: msg.type,
         relayId,
         id: msg.id,
         fileId: msg.fileId || '',
-      });
+      };
+      // Page requests must reach the owner intact. Clamp here as a safety net
+      // so a viewer cannot ask the phone for an unbounded gallery/log page.
+      if (Number.isInteger(msg.offset)) relayed.offset = Math.max(0, msg.offset);
+      if (Number.isInteger(msg.limit)) relayed.limit = Math.min(Math.max(1, msg.limit), 200);
+      if (msg.full === true) relayed.full = true;
+      send(owner, relayed);
       return;
     }
 
