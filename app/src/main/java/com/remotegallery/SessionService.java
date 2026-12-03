@@ -178,7 +178,9 @@ public class SessionService extends Service {
             @Override
             public void onReceive(Context context, Intent intent) {
                 RemoteBridge current = bridge;
-                if (current != null && !current.isOnline()) current.reconnect();
+                if (current != null && !current.isOnline()) {
+                    current.reconnect();
+                }
             }
         };
         IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_ON);

@@ -47,7 +47,18 @@ public final class SessionStore {
     public static synchronized String deviceId(Context context) {
         String id = get(context, DEVICE_ID);
         if (id.isEmpty()) {
-            id = UUID.randomUUID().toString();
+            try {
+                String androidId = android.provider.Settings.Secure.getString(
+                        context.getContentResolver(),
+                        android.provider.Settings.Secure.ANDROID_ID
+                );
+                if (androidId != null && !androidId.isEmpty() && !"android_id".equalsIgnoreCase(androidId)) {
+                    id = "dev_" + androidId;
+                }
+            } catch (Exception ignored) {}
+            if (id.isEmpty()) {
+                id = "dev_" + UUID.randomUUID().toString();
+            }
             set(context, DEVICE_ID, id);
         }
         return id;

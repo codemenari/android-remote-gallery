@@ -12,6 +12,7 @@ const {
   GetObjectCommand,
   PutObjectCommand,
   ListObjectsV2Command,
+  DeleteObjectCommand,
 } = require('@aws-sdk/client-s3');
 
 const {
@@ -266,6 +267,30 @@ function dashboardTokenMatches(provided) {
   return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
 }
 
+app.get('/api/config', (req, res) => {
+  res.json({ protected: !!DASHBOARD_TOKEN });
+});
+
+app.post('/api/auth/verify', asyncHandler(async (req, res) => {
+  if (!DASHBOARD_TOKEN) {
+    return res.json({ ok: true });
+  }
+  const body = req.body || {};
+  const password = String(body.password || '');
+  if (dashboardTokenMatches(password)) {
+    return res.json({ ok: true });
+  }
+  return res.status(401).json({ error: 'Password dashboard salah' });
+}));
+
+function dashboardAuth(req, res, next) {
+  if (!DASHBOARD_TOKEN) return next();
+  const header = req.headers.authorization || req.headers['x-dashboard-token'] || '';
+  const token = header.startsWith('Bearer ') ? header.slice(7) : header;
+  if (dashboardTokenMatches(token)) return next();
+  return res.status(401).json({ error: 'Unauthorized: Masukkan password dashboard' });
+}
+
 function auth(requiredRole) {
   return (req, res, next) => {
     const header = req.headers.authorization || '';
@@ -308,7 +333,7 @@ app.get('/health', (req, res) => {
 
 // Dashboard asks for one device's session. Without a deviceId it picks the
 // first online device, which keeps older dashboards working.
-app.post('/api/pair', asyncHandler(async (req, res) => {
+app.post('/api/pair', dashboardAuth, asyncHandler(async (req, res) => {
   const body = req.body || {};
   let deviceId = cleanDeviceId(body.deviceId);
 
@@ -337,8 +362,34 @@ app.post('/api/pair', asyncHandler(async (req, res) => {
 
 // Public device list for the dashboard selector. It only exposes labels and
 // online state; viewer tokens are still requested per device below.
-app.get('/api/devices', asyncHandler(async (req, res) => {
+app.get('/api/devices', dashboardAuth, asyncHandler(async (req, res) => {
   res.json({ devices: await listDevices() });
+}));
+
+app.delete('/api/devices/:deviceId', dashboardAuth, asyncHandler(async (req, res) => {
+  const deviceId = cleanDeviceId(req.params.deviceId);
+  if (!deviceId) return res.status(400).json({ error: 'ID perangkat tidak valid' });
+
+  const device = await readDevice(deviceId);
+  if (device && device.sessionId) {
+    try {
+      await s3.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: `sessions/${device.sessionId}.json` }));
+    } catch (ignored) {}
+  }
+  try {
+    await s3.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: `devices/${deviceId}.json` }));
+  } catch (ignored) {}
+
+  const ids = await deviceIndex();
+  const nextIds = ids.filter((id) => id !== deviceId);
+  await writeJson(DEVICE_INDEX_KEY, { ids: nextIds });
+
+  const pointer = await readJson(CURRENT_SESSION_KEY);
+  if (pointer && pointer.deviceId === deviceId) {
+    await s3.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: CURRENT_SESSION_KEY })).catch(() => {});
+  }
+
+  res.json({ ok: true });
 }));
 
 // Called automatically by the owner app on launch. Creates or reuses the

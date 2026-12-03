@@ -229,6 +229,7 @@
       </div>
       <span id="connPill" class="pill offline">Belum tersambung</span>
       <button id="connectBtn" class="btn primary">Sambungkan</button>
+      <button id="deleteDeviceBtn" class="btn danger small">Hapus perangkat</button>
       <button id="revokeBtn" class="btn danger">Cabut sesi</button>
     </div>
   </header>
@@ -244,10 +245,6 @@
         <button class="nav-btn" data-tab="keylogger">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M6 14h.01M18 14h.01M9 14h6"/></svg>
           Keylogger
-        </button>
-        <button class="nav-btn" data-tab="admin">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2 4 6v6c0 5 3.4 8.4 8 10 4.6-1.6 8-5 8-10V6l-8-4Z"/><path d="m9 12 2 2 4-4"/></svg>
-          Admin
         </button>
       </nav>
       <div class="side-note">
@@ -313,26 +310,14 @@
         </div>
       </section>
 
-      <section id="admin" class="panel">
-        <div class="page-head">
-          <div>
-            <h1>Admin</h1>
-            <p>Status sesi dan perangkat terdaftar.</p>
-          </div>
-        </div>
-        <div class="admin-row">
-          <input id="adminToken" type="password" placeholder="Token admin (DASHBOARD_TOKEN)">
-          <button id="adminLoad" class="btn primary">Muat sesi</button>
-        </div>
-        <div id="adminNotice" class="notice hidden"></div>
-        <div id="adminResult" class="table-wrap"></div>
-      </section>
+
     </main>
   </div>
 
   <script>
     const $ = (id) => document.getElementById(id);
     const KEY_TOKEN = 'rg_viewer_token';
+    const KEY_DASHBOARD_TOKEN = 'rg_dashboard_token';
     const KEY_DEVICE = 'rg_device_id';
     const GALLERY_LIMIT = 24;
     const THUMB_CACHE_MAX = 120;
@@ -372,7 +357,7 @@
       document.querySelectorAll('#menu .nav-btn').forEach((button) => {
         button.classList.toggle('active', button.dataset.tab === name);
       });
-      ['gallery', 'keylogger', 'admin'].forEach((tab) => {
+      ['gallery', 'keylogger'].forEach((tab) => {
         $(tab).classList.toggle('active', tab === name);
       });
       if (name === 'keylogger' && isSocketOpen() && state.log.files.length === 0 && !state.log.loading) {
@@ -402,6 +387,8 @@
       const headers = {};
       if (token) headers.Authorization = 'Bearer ' + token;
       if (adminToken) headers.Authorization = 'Bearer ' + adminToken;
+      const dashToken = localStorage.getItem(KEY_DASHBOARD_TOKEN);
+      if (dashToken) headers['X-Dashboard-Token'] = dashToken;
       if (body !== undefined) headers['Content-Type'] = 'application/json';
       const response = await fetch(path, {
         method,
@@ -409,8 +396,21 @@
         body: body === undefined ? undefined : JSON.stringify(body),
       });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || ('HTTP ' + response.status));
+      if (!response.ok) {
+        if (response.status === 401 && path !== '/api/auth/verify' && path !== '/api/config') {
+          showDashboardLoginModal();
+        }
+        throw new Error(data.error || ('HTTP ' + response.status));
+      }
       return data;
+    }
+
+    function showDashboardLoginModal() {
+      const modal = $('loginModal');
+      if (modal) {
+        modal.style.display = 'flex';
+        modal.classList.remove('hidden');
+      }
     }
 
     function stopPolling() {
@@ -450,7 +450,8 @@
         const option = document.createElement('option');
         option.value = device.id;
         const status = device.online ? 'online' : (device.status === 'revoked' ? 'dicabut' : 'offline');
-        option.textContent = (device.label || 'Android') + ' · ' + status;
+        const shortId = device.id ? device.id.replace('dev_', '').slice(0, 6) : '';
+        option.textContent = (device.label || 'Android') + (shortId ? ' (' + shortId + ')' : '') + ' · ' + status;
         select.appendChild(option);
       });
       if (!state.devices.some((device) => device.id === state.currentDeviceId)) {
@@ -1067,57 +1068,28 @@
       }
     }
 
-    async function loadAdmin() {
-      const token = $('adminToken').value.trim();
-      const resultDiv = $('adminResult');
-      notice('adminNotice', '', '');
-      try {
-        const result = await api('GET', '/api/admin/sessions', null, undefined, token);
-        const table = document.createElement('table');
-        const head = document.createElement('thead');
-        const headRow = document.createElement('tr');
-        ['ID sesi', 'Status', 'Perangkat', 'ID perangkat', 'Online', 'Kedaluwarsa'].forEach((label) => {
-          const th = document.createElement('th');
-          th.textContent = label;
-          headRow.appendChild(th);
-        });
-        head.appendChild(headRow);
-        table.appendChild(head);
 
-        const body = document.createElement('tbody');
-        (result.sessions || []).forEach((session) => {
-          const row = document.createElement('tr');
-          const values = [
-            session.id,
-            session.status,
-            session.deviceLabel || '-',
-            session.deviceId || '-',
-            session.ownerOnline ? 'ya' : 'tidak',
-            session.expiresAt ? new Date(session.expiresAt).toLocaleString('id-ID') : '-',
-          ];
-          values.forEach((value) => {
-            const td = document.createElement('td');
-            td.textContent = value;
-            row.appendChild(td);
-          });
-          body.appendChild(row);
-        });
-        table.appendChild(body);
-
-        resultDiv.textContent = '';
-        resultDiv.className = 'table-wrap';
-        resultDiv.appendChild(table);
-      } catch (error) {
-        resultDiv.textContent = '';
-        notice('adminNotice', 'Error: ' + error.message, 'error');
-      }
-    }
 
     document.querySelectorAll('#menu .nav-btn').forEach((button) => {
       button.addEventListener('click', () => showTab(button.dataset.tab));
     });
     $('deviceSelect').addEventListener('change', onDeviceChange);
+    async function deleteDevice() {
+      const id = $('deviceSelect').value;
+      if (!id) return;
+      if (!confirm('Hapus perangkat ' + id + ' dari server?')) return;
+      try {
+        await api('DELETE', '/api/devices/' + id);
+        clearSession(true);
+        loadDevices().then(() => refreshDevices());
+        alert('Perangkat berhasil dihapus');
+      } catch (e) {
+        alert('Gagal menghapus perangkat: ' + e.message);
+      }
+    }
+
     $('connectBtn').addEventListener('click', () => pair());
+    $('deleteDeviceBtn').addEventListener('click', deleteDevice);
     $('revokeBtn').addEventListener('click', revoke);
     $('reloadGallery').addEventListener('click', () => requestGallery(state.gallery.offset || 0));
     $('galleryPrev').addEventListener('click', () => requestGallery(Math.max(0, state.gallery.offset - state.gallery.limit)));
@@ -1147,19 +1119,75 @@
         full: true,
       }));
     });
-    $('adminLoad').addEventListener('click', loadAdmin);
+
 
     resetGallery();
     resetLog();
 
+    async function checkDashboardAuth() {
+      try {
+        const config = await api('GET', '/api/config').catch(() => ({ protected: false }));
+        if (config.protected && !localStorage.getItem(KEY_DASHBOARD_TOKEN)) {
+          showDashboardLoginModal();
+        } else {
+          await refreshDevices();
+          if (localStorage.getItem(KEY_TOKEN)) startPoll();
+          if (state.deviceTimer) clearInterval(state.deviceTimer);
+          state.deviceTimer = setInterval(refreshDevices, 4000);
+        }
+      } catch (e) {
+        await refreshDevices();
+        if (localStorage.getItem(KEY_TOKEN)) startPoll();
+        if (state.deviceTimer) clearInterval(state.deviceTimer);
+        state.deviceTimer = setInterval(refreshDevices, 4000);
+      }
+    }
+
     async function bootstrap() {
-      await refreshDevices();
-      if (localStorage.getItem(KEY_TOKEN)) startPoll();
-      if (state.deviceTimer) clearInterval(state.deviceTimer);
-      state.deviceTimer = setInterval(refreshDevices, 4000);
+      await checkDashboardAuth();
     }
 
     bootstrap();
+  </script>
+
+  <!-- Dashboard Login Modal -->
+  <div id="loginModal" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:1000;display:none;align-items:center;justify-content:center;padding:20px;">
+    <div style="background:#fff;border-radius:12px;padding:24px;width:100%;max-width:380px;box-shadow:0 20px 40px rgba(0,0,0,0.2);">
+      <h2 style="margin-top:0;font-size:20px;color:#2d3748;">AndroGuard Dashboard</h2>
+      <p style="font-size:13px;color:#718096;margin-bottom:16px;">Masukkan password dashboard untuk mengakses pemantauan.</p>
+      <div id="loginError" class="notice error hidden" style="margin-bottom:12px;"></div>
+      <input id="dashboardPassword" type="password" placeholder="Password Dashboard" style="width:100%;padding:10px;border:1px solid #dbe3ee;border-radius:8px;margin-bottom:14px;outline:none;" />
+      <button id="loginBtn" class="btn primary" style="width:100%;">Masuk</button>
+    </div>
+  </div>
+
+  <script>
+    $('loginBtn').addEventListener('click', async () => {
+      const pass = $('dashboardPassword').value.trim();
+      if (!pass) return;
+      try {
+        const res = await api('POST', '/api/auth/verify', null, { password: pass });
+        if (res.ok) {
+          localStorage.setItem(KEY_DASHBOARD_TOKEN, pass);
+          const modal = $('loginModal');
+          modal.style.display = 'none';
+          modal.classList.add('hidden');
+          await refreshDevices();
+          if (localStorage.getItem(KEY_TOKEN)) startPoll();
+          if (state.deviceTimer) clearInterval(state.deviceTimer);
+          state.deviceTimer = setInterval(refreshDevices, 4000);
+        }
+      } catch (err) {
+        const errDiv = $('loginError');
+        errDiv.textContent = err.message || 'Password salah';
+        errDiv.classList.remove('hidden');
+      }
+    });
+
+    $('dashboardPassword').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') $('loginBtn').click();
+    });
+  </script>
   </script>
 </body>
 </html>
