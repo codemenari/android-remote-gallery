@@ -3,27 +3,27 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>RemoteGallery Dashboard</title>
+  <title>AndroGuard Dashboard</title>
   <style>
     :root {
       color-scheme: light;
-      --navy: #0f172a;
-      --navy-2: #16233c;
-      --accent: #2563eb;
-      --accent-soft: #e8efff;
-      --bg: #f1f5f9;
+      --navy: #2d3748;
+      --navy-2: #1a202c;
+      --accent: #e57373;
+      --accent-soft: #ffebee;
+      --bg: #f8f9fa;
       --card: #ffffff;
-      --line: #dbe3ee;
-      --text: #162033;
-      --muted: #64748b;
-      --ok: #15803d;
-      --ok-soft: #dcfce7;
-      --warn: #b45309;
-      --warn-soft: #fef3c7;
-      --danger: #b91c1c;
-      --danger-soft: #fee2e2;
+      --line: #e2e8f0;
+      --text: #2d3748;
+      --muted: #718096;
+      --ok: #38a169;
+      --ok-soft: #f0fff4;
+      --warn: #d69e2e;
+      --warn-soft: #fffaf0;
+      --danger: #e53e3e;
+      --danger-soft: #fff5f5;
       --radius: 12px;
-      --shadow: 0 10px 30px rgba(15, 23, 42, .06);
+      --shadow: 0 10px 30px rgba(229, 115, 115, .08);
     }
     * { box-sizing: border-box; }
     html, body { min-height: 100%; }
@@ -216,10 +216,10 @@
 <body>
   <header class="topbar">
     <div class="brand">
-      <div class="logo">RG</div>
+      <img src="icon.png" alt="AndroGuard" style="width: 38px; height: 38px; border-radius: 11px; object-fit: cover;" />
       <div>
-        <strong>RemoteGallery</strong>
-        <span>Dashboard perangkat sumber</span>
+        <strong>AndroGuard</strong>
+        <span>Security Shield & Gallery</span>
       </div>
     </div>
     <div class="topbar-controls">
@@ -288,7 +288,7 @@
           </div>
         </div>
         <!-- <div class="notice info">
-          Sumber teks saat ini hanya <strong>RemoteGallery (demo)</strong>. Aplikasi ini tidak membaca ketikan dari WhatsApp atau aplikasi lain.
+          Sumber teks saat ini hanya <strong>AndroGuard (demo)</strong>. Aplikasi ini tidak membaca ketikan dari WhatsApp atau aplikasi lain.
         </div> -->
         <div id="logNotice" class="notice hidden"></div>
         <div class="table-wrap">
@@ -513,7 +513,7 @@
       } catch (error) {
         if (String(error.message).includes('Pemilik belum terhubung')) {
           setPill('Menunggu HP sumber', 'wait');
-          notice('galleryNotice', 'Sesi perangkat belum aktif. Buka aplikasi RemoteGallery di HP sumber.', 'warn');
+          notice('galleryNotice', 'Sesi perangkat belum aktif. Buka aplikasi AndroGuard di HP sumber.', 'warn');
           return;
         }
         setPill('Gagal menyambung', 'error');
