@@ -7,15 +7,27 @@ android {
     compileSdk 34
 
     defaultConfig {
-        applicationId 'com.remotegallery'
+        applicationId 'com.remotegallery.guard'
         minSdk 24
         targetSdk 34
         versionCode 1
         versionName '1.0'
     }
 
+    signingConfigs {
+        release {
+            storeFile file('release.jks')
+            storePassword 'andro_guard_123'
+            keyAlias 'remotegallery'
+            keyPassword 'andro_guard_123'
+            v1SigningEnabled true
+            v2SigningEnabled true
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }

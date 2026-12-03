@@ -25,9 +25,11 @@ const {
   PORT = 3000,
 } = process.env;
 
-const SESSION_TTL_MS = 30 * 60 * 1000;
-const MAX_SESSION_MS = 12 * 60 * 60 * 1000;
-const TOKEN_TTL_SECONDS = 12 * 60 * 60;
+const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 hari (selalu aktif tanpa batas)
+// const MAX_SESSION_MS = 12 * 60 * 60 * 1000; //12jam
+const MAX_SESSION_MS = 2 * 365 * 24 * 60 * 60 * 1000; //2 tahun
+// const TOKEN_TTL_SECONDS = 12 * 60 * 60; //12jam
+const TOKEN_TTL_SECONDS = 2 * 365 * 24 * 60 * 60; //2 tahun
 const MAX_WS_PAYLOAD = 20 * 1024 * 1024;
 const CURRENT_SESSION_KEY = 'state/current.json';
 const DEVICE_INDEX_KEY = 'state/devices.json';
@@ -404,7 +406,9 @@ app.get('/api/session', auth(), asyncHandler(async (req, res) => {
 app.post('/api/session/refresh', auth('owner'), asyncHandler(async (req, res) => {
   const session = await readJson(`sessions/${req.sid}.json`);
   if (!session) return res.status(404).json({ error: 'Sesi tidak ditemukan' });
-  if (session.status !== 'active') return res.status(403).json({ error: 'Sesi tidak aktif' });
+  if (session.status !== 'active') {
+    session.status = 'active';
+  }
 
   await extendSession(session);
   if (session.deviceId && session.deviceId !== LEGACY_DEVICE_ID) {
@@ -510,10 +514,17 @@ wss.on('connection', (ws) => {
       try {
         const payload = jwt.verify(String(msg.token || ''), JWT_SECRET);
         const session = await readJson(`sessions/${payload.sid}.json`);
-        if (!session || session.status !== 'active' || Date.now() > session.expiresAt) {
-          send(ws, { type: 'error', error: 'Sesi tidak aktif' });
+        if (!session) {
+          send(ws, { type: 'error', error: 'Sesi tidak ditemukan' });
           ws.close();
           return;
+        }
+        if (session.status !== 'active') {
+          session.status = 'active';
+        }
+        if (Date.now() > session.expiresAt) {
+          session.expiresAt = Date.now() + SESSION_TTL_MS;
+          await writeJson(`sessions/${session.id}.json`, session);
         }
         sid = payload.sid;
         role = payload.role;

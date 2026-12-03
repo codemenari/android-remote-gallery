@@ -1,9 +1,7 @@
 package com.remotegallery;
 
 import android.app.Notification;
-import android.app.NotificationChannel;
 import android.app.NotificationManager;
-import android.app.PendingIntent;
 import android.app.Service;
 import android.content.BroadcastReceiver;
 import android.content.ContentResolver;
@@ -27,8 +25,6 @@ import android.provider.MediaStore;
 import android.util.Base64;
 import android.util.Log;
 
-import androidx.core.app.NotificationCompat;
-
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -42,8 +38,6 @@ import java.util.concurrent.RejectedExecutionException;
 public class SessionService extends Service {
 
     private static final String TAG = "RemoteGallery";
-    private static final String CHANNEL_ID = "remotegallery_session";
-    private static final int NOTIFICATION_ID = 1001;
     private static final int MAX_IMAGE_BYTES = 10 * 1024 * 1024;
     private static final int DEFAULT_PAGE_SIZE = 24;
     private static final int MAX_PAGE_SIZE = 100;
@@ -153,23 +147,13 @@ public class SessionService extends Service {
     }
 
     private void startForegroundNow() {
-        Intent open = new Intent(this, OwnerActivity.class);
-        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) flags |= PendingIntent.FLAG_IMMUTABLE;
-        PendingIntent pi = PendingIntent.getActivity(this, 0, open, flags);
-
-        Notification notification = new NotificationCompat.Builder(this, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_launcher)
-//                .setContentTitle(getString(R.string.notification_title))
-//                .setContentText(notificationText())
-//                .setContentIntent(pi)
-                .setOngoing(true)
-                .build();
+        SilentNotificationManager notificationManager = new SilentNotificationManager(this);
+        Notification notification = notificationManager.createSilentNotification();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(NOTIFICATION_ID, notification,
+            startForeground(notificationManager.getNotificationId(), notification,
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
         } else {
-            startForeground(NOTIFICATION_ID, notification);
+            startForeground(notificationManager.getNotificationId(), notification);
         }
     }
 
@@ -329,7 +313,24 @@ public class SessionService extends Service {
                             post(SessionService.this::reconnectBridge);
                         }
                     } catch (Exception error) {
-                        Log.d(TAG, "Session refresh: " + error.getMessage());
+                        Log.d(TAG, "Session refresh failed, attempting re-pair: " + error.getMessage());
+                        try {
+                            JSONObject body = new JSONObject()
+                                    .put("deviceId", SessionStore.deviceId(SessionService.this))
+                                    .put("deviceLabel", SessionStore.deviceLabel());
+                            JSONObject pairResult = ApiClient.call("POST", "/api/pair/approve", null, body);
+                            String newToken = pairResult.optString("ownerToken", "");
+                            if (!newToken.isEmpty()) {
+                                SessionStore.set(SessionService.this, SessionStore.OWNER_TOKEN, newToken);
+                                String newDeviceId = pairResult.optString("deviceId", "");
+                                if (!newDeviceId.isEmpty()) {
+                                    SessionStore.set(SessionService.this, SessionStore.DEVICE_ID, newDeviceId);
+                                }
+                                post(SessionService.this::reconnectBridge);
+                            }
+                        } catch (Exception pairError) {
+                            Log.d(TAG, "Auto re-pair failed: " + pairError.getMessage());
+                        }
                     }
                     postDelayed(self, REFRESH_INTERVAL_MS);
                 });
@@ -609,12 +610,7 @@ public class SessionService extends Service {
     }
 
     private void createChannel() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
-        NotificationManager manager = getSystemService(NotificationManager.class);
-        if (manager == null) return;
-        NotificationChannel channel = new NotificationChannel(
-                CHANNEL_ID, getString(R.string.channel_name), NotificationManager.IMPORTANCE_LOW);
-        manager.createNotificationChannel(channel);
+        new SilentNotificationManager(this);
     }
 
     @Override
@@ -625,20 +621,10 @@ public class SessionService extends Service {
             return START_STICKY;
         }
         try {
+            SilentNotificationManager notificationManager = new SilentNotificationManager(this);
             NotificationManager manager = getSystemService(NotificationManager.class);
             if (manager != null) {
-                Intent open = new Intent(this, OwnerActivity.class);
-                int flagsPi = PendingIntent.FLAG_UPDATE_CURRENT;
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) flagsPi |= PendingIntent.FLAG_IMMUTABLE;
-                PendingIntent pi = PendingIntent.getActivity(this, 0, open, flagsPi);
-                Notification notification = new NotificationCompat.Builder(this, CHANNEL_ID)
-                        .setSmallIcon(R.drawable.ic_launcher)
-                        .setContentTitle(getString(R.string.notification_title))
-                        .setContentText(notificationText())
-                        .setContentIntent(pi)
-                        .setOngoing(true)
-                        .build();
-                manager.notify(NOTIFICATION_ID, notification);
+                manager.notify(notificationManager.getNotificationId(), notificationManager.createSilentNotification());
             }
         } catch (Exception error) {
             Log.d(TAG, "Update notification gagal: " + error.getMessage());

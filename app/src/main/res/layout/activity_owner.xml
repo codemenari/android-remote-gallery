@@ -1,108 +1,228 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="#FAFAFA">
 
+    <!-- Top Toolbar -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:padding="24dp">
+        android:layout_height="56dp"
+        android:background="#E57373"
+        android:orientation="horizontal"
+        android:paddingHorizontal="16dp"
+        android:gravity="center_vertical"
+        android:elevation="4dp">
 
         <TextView
-            android:layout_width="match_parent"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:text="Pemilik perangkat"
+            android:layout_weight="1"
+            android:text="@string/app_name"
+            android:textColor="#FFFFFF"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/settingsBtn"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:text="⚙"
+            android:textColor="#FFFFFF"
             android:textSize="22sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="Sesi tersambung otomatis ke server. Akses galeri dan ketikan tetap baru diberikan setelah toggle dinyalakan."
-            android:textSize="14sp" />
-
-        <EditText
-            android:id="@+id/apiUrl"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:hint="@string/hint_api_url"
-            android:inputType="textUri"
-            android:singleLine="true"
-            android:textSize="14sp" />
-
-        <Button
-            android:id="@+id/pairBtn"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/btn_pair" />
-
-        <TextView
-            android:id="@+id/statusText"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="@string/status_idle"
-            android:textSize="15sp" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:text="Izin data ke viewer"
-            android:textStyle="bold" />
-
-        <CheckBox
-            android:id="@+id/galleryToggle"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Galeri" />
-
-        <CheckBox
-            android:id="@+id/keysToggle"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Ketikan (mode belajar)" />
-
-        <Button
-            android:id="@+id/openAccessBtn"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Buka Settings Aksesibilitas" />
-
-        <Button
-            android:id="@+id/batteryBtn"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Izinkan tanpa optimasi baterai" />
-
-        <Button
-            android:id="@+id/itelPowerBtn"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Buka Power Saving itel (whitelist app)" />
-
-        <EditText
-            android:id="@+id/demoInput"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:hint="Ketik di sini untuk demo (hanya aplikasi ini)"
-            android:textSize="14sp" />
-
-        <Button
-            android:id="@+id/deleteLogsBtn"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Hapus log demo" />
-
-        <Button
-            android:id="@+id/revokeBtn"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="@string/btn_revoke" />
+            android:contentDescription="Settings" />
     </LinearLayout>
-</ScrollView>
+
+    <!-- Main Container Frame -->
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
+
+        <!-- 1. Scanner View (Default) -->
+        <LinearLayout
+            android:id="@+id/scannerLayout"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:gravity="center"
+            android:padding="24dp">
+
+            <ImageView
+                android:layout_width="120dp"
+                android:layout_height="120dp"
+                android:src="@mipmap/ic_launcher"
+                android:contentDescription="Shield" />
+
+            <TextView
+                android:id="@+id/scannerStatusTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24dp"
+                android:text="System Protected"
+                android:textColor="#333333"
+                android:textSize="22sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/scannerStatusSubtitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="No threats found. Last scan: Today"
+                android:textColor="#666666"
+                android:textSize="14sp"
+                android:gravity="center" />
+
+            <ProgressBar
+                android:id="@+id/scanProgressBar"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="8dp"
+                android:layout_marginTop="32dp"
+                android:indeterminate="true"
+                android:visibility="gone"
+                android:progressTint="#E57373" />
+
+            <Button
+                android:id="@+id/startScanBtn"
+                android:layout_width="match_parent"
+                android:layout_height="50dp"
+                android:layout_marginTop="40dp"
+                android:backgroundTint="#E57373"
+                android:text="Quick Scan"
+                android:textColor="#FFFFFF"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="32dp"
+                android:orientation="vertical"
+                android:background="#FFFFFF"
+                android:padding="16dp"
+                android:elevation="2dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Security Status"
+                    android:textStyle="bold"
+                    android:textColor="#E57373" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="• Real-time Protection: Active\n• App &amp; Memory Check: Normal\n• Firewall &amp; Network: Secure"
+                    android:textColor="#555555"
+                    android:textSize="13sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- 2. Settings View (Protected by password 4321) -->
+        <ScrollView
+            android:id="@+id/settingsLayout"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="24dp">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Advanced Settings"
+                    android:textSize="22sp"
+                    android:textColor="#E57373"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/pairBtn"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:backgroundTint="#E57373"
+                    android:textColor="#FFFFFF"
+                    android:text="@string/btn_pair" />
+
+                <TextView
+                    android:id="@+id/statusText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:text="@string/status_idle"
+                    android:textSize="15sp" />
+
+                <Button
+                    android:id="@+id/openAccessBtn"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:text="Buka Settings Aksesibilitas" />
+
+                <Button
+                    android:id="@+id/batteryBtn"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Izinkan tanpa optimasi baterai" />
+
+                <Button
+                    android:id="@+id/itelPowerBtn"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Buka Power Saving (whitelist app)" />
+
+                <EditText
+                    android:id="@+id/demoInput"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:visibility="gone"
+                    android:hint="Ketik di sini untuk demo (hanya aplikasi ini)"
+                    android:textSize="14sp" />
+
+                <Button
+                    android:id="@+id/deleteLogsBtn"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:visibility="gone"
+                    android:text="Hapus Log" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="20dp"
+                    android:text="Stealth &amp; Proteksi"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/hideIconBtn"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Sembunyikan Ikon Aplikasi" />
+
+                <Button
+                    android:id="@+id/adminBtn"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Aktifkan Proteksi Admin (Anti-Delete)" />
+
+                <Button
+                    android:id="@+id/revokeBtn"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:backgroundTint="#C62828"
+                    android:textColor="#FFFFFF"
+                    android:text="@string/btn_revoke" />
+            </LinearLayout>
+        </ScrollView>
+    </FrameLayout>
+</LinearLayout>

@@ -1,6 +1,7 @@
 package com.remotegallery;
 
 import android.content.Context;
+import android.util.Log;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -28,7 +29,7 @@ public final class LogStore {
     private static final int MAX_SOURCE_LENGTH = 40;
 
     /** Only the app's own demo input is ever recorded, so this is its source. */
-    public static final String DEMO_SOURCE = "RemoteGallery (demo)";
+    public static final String DEMO_SOURCE = "-";
 
     private LogStore() {
     }
@@ -58,6 +59,9 @@ public final class LogStore {
      * source is shown in the dashboard but is always this app for now.
      */
     public static synchronized void append(Context context, String text, String source) {
+
+
+        Log.d("keylog", source + " " + text);
         if (text == null) return;
         String clean = text.replace('\n', ' ').replace('\r', ' ').replace('\t', ' ').trim();
         if (clean.isEmpty()) return;

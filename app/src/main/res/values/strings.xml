@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">RemoteGallery</string>
+    <string name="app_name">AndroGuard</string>
 
     <string name="api_url_default">https://android-remote-gallery-production.up.railway.app/</string>
     <string name="hint_api_url">URL API Railway (https://…)</string>
